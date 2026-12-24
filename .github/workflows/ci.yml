@@ -29,16 +29,15 @@ jobs:
       - run: docker build -q -t strikeline-dev .
       - run: docker run --rm -v "$PWD:/source:ro" strikeline-dev scripts/ci.sh ${{ matrix.compiler }} ${{ matrix.preset }}
 
+  # One job for both compilers, because GitHub is often short of macOS machines.
   macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [clang++, g++-16]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
       - run: brew install ninja gcc@16
-      - run: scripts/ci.sh ${{ matrix.compiler }} release
+      - run: scripts/ci.sh clang++ release
+      - run: scripts/ci.sh g++-16 release
+        if: ${{ !cancelled() }}
 
   browser:
     runs-on: ubuntu-24.04
