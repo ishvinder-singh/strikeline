@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.28)
+project(strikeline LANGUAGES CXX)
+
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+include(CompilerFlags)
+
+add_subdirectory(src)
+if(SL_FUZZ)
+  add_subdirectory(fuzz)
+endif()
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()

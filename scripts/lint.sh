@@ -1,0 +1,12 @@
+#!/bin/bash
+# Checks format, static analysis and layering. Needs clang-format-18 and clang-tidy-18 (see Dockerfile).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+build=${BUILD_DIR:-$(mktemp -d)}
+mapfile -t files < <(find src tests fuzz scripts -name '*.cc' -o -name '*.h' | sort)
+clang-format-18 --dry-run --Werror "${files[@]}"
+python3 scripts/check_layering.py
+cmake -S . -B "$build" --preset fuzz -DCMAKE_CXX_COMPILER=clang++-18 > "$build.log" || { cat "$build.log"; exit 1; }
+cmake --build "$build" --target gtest > /dev/null
+mapfile -t sources < <(find src tests fuzz -name '*.cc' | sort)
+printf '%s\0' "${sources[@]}" | xargs -0 -P 4 -n 1 clang-tidy-18 -p "$build" --quiet

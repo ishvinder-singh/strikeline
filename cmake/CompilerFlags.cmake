@@ -1,0 +1,25 @@
+# Every target links sl_flags.
+set(SL_SANITIZE "" CACHE STRING "address (with undefined behaviour), thread, or empty")
+option(SL_FUZZ "Build the fuzz targets (needs Clang with libFuzzer)" OFF)
+
+add_library(sl_flags INTERFACE)
+target_compile_features(sl_flags INTERFACE cxx_std_20)
+target_compile_options(sl_flags INTERFACE
+  -Wall -Wextra -Wpedantic -Werror
+  -Wconversion -Wsign-conversion -Wshadow -Wold-style-cast -Wcast-align
+  -Wnon-virtual-dtor -Woverloaded-virtual -Wdouble-promotion
+  -Wformat=2 -Wimplicit-fallthrough -Wmissing-declarations
+  $<$<CXX_COMPILER_ID:GNU>:-Wduplicated-cond -Wduplicated-branches -Wlogical-op>
+  # Without this, compilers may fuse a*b+c into one rounding, and results differ between platforms.
+  -ffp-contract=off
+  -fno-omit-frame-pointer -g)
+
+if(SL_SANITIZE STREQUAL "address")
+  set(sl_sanitizer -fsanitize=address,undefined -fno-sanitize-recover=all)
+elseif(SL_SANITIZE STREQUAL "thread")
+  set(sl_sanitizer -fsanitize=thread)
+elseif(NOT SL_SANITIZE STREQUAL "")
+  message(FATAL_ERROR "SL_SANITIZE must be address, thread or empty")
+endif()
+target_compile_options(sl_flags INTERFACE ${sl_sanitizer})
+target_link_options(sl_flags INTERFACE ${sl_sanitizer})

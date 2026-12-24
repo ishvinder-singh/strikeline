@@ -1,0 +1,64 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -q -t strikeline-dev .
+      - run: docker run --rm -v "$PWD:/source:ro" strikeline-dev scripts/lint.sh
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+        compiler: [g++-14, clang++-18]
+        preset: [release, asan]
+    runs-on: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -q -t strikeline-dev .
+      - run: docker run --rm -v "$PWD:/source:ro" strikeline-dev scripts/ci.sh ${{ matrix.compiler }} ${{ matrix.preset }}
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang++, g++-16]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ninja gcc@16
+      - run: scripts/ci.sh ${{ matrix.compiler }} release
+
+  browser:
+    runs-on: ubuntu-24.04
+    container: emscripten/emsdk:7.0.5
+    steps:
+      - uses: actions/checkout@v5
+      - run: emcmake cmake -S . -B build/browser -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/browser -j4
+      - run: ctest --test-dir build/browser --output-on-failure
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -q -t strikeline-dev .
+      - run: docker run --rm -v "$PWD:/source:ro" -e FUZZ_SECONDS=60 strikeline-dev scripts/ci.sh clang++-18 fuzz
+
+  afxdp-probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -q -t strikeline-dev .
+      - run: docker run --rm --privileged -v "$PWD:/source:ro" strikeline-dev scripts/afxdp_probe/run.sh

@@ -1,0 +1,7 @@
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  message(FATAL_ERROR "The fuzz targets need Clang; Apple's Clang has no libFuzzer")
+endif()
+add_executable(fuzz_config fuzz_config.cc)
+target_link_libraries(fuzz_config PRIVATE sl_base)
+target_compile_options(fuzz_config PRIVATE -fsanitize=fuzzer)
+target_link_options(fuzz_config PRIVATE -fsanitize=fuzzer)
