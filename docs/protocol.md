@@ -137,6 +137,11 @@ The messages stand in the order in which the book changes:
 - **Order:** one `OrderExecute` for each resting order that trades, then an `OrderAdd` if the rest of the order stays.
 - **Many deletions at once:** sorted as in a snapshot.
 
+The exchange itself keeps a bid and an ask of 100 contracts in the future's book. If an order trades with one of them, the
+same transaction then replaces it by a new order of 100 at the same price. If the future moves, a transaction deletes both
+and adds them at new prices, bid before ask. Such a new order can meet orders of participants. It then trades with them
+first and still rests with 100 contracts.
+
 ### Snapshots
 
 A cycle is a `SnapshotBegin`, one `OrderAdd` for each resting order, and a `SnapshotEnd`. The orders are sorted by
@@ -170,8 +175,8 @@ A `length` out of range or an unknown `type` ends the connection.
 2. The exchange then sends all fills with a number above `last_fill_seq` again, with their original numbers and flag bit
    0. New messages follow them. Other lost messages are not sent again, so a client that has just logged on accepts jumps
    in the numbers.
-3. Each side sends a heartbeat when it has sent nothing for 1 s, and closes the connection when it has received nothing
-   for 3 s.
+3. After the logon, each side sends a heartbeat when it has sent nothing for 1 s, and closes the connection when it has
+   received nothing for 3 s. The exchange also closes a connection without a logon after 3 s.
 4. When a connection ends, the exchange deletes all quotes and orders of the participant. A second logon of the same
    participant ends the first connection.
 5. The exchange keeps up to 1 MB for a client that reads too slowly, and closes the connection if it needs more.
@@ -181,7 +186,7 @@ A `length` out of range or an unknown `type` ends the connection.
 The exchange accepts at most `throttle_limit` requests in any time span of `throttle_window_ns`. A request accepted at
 time *t* counts until just before *t* + `throttle_window_ns`. A request above the limit is rejected and does not count.
 After `reject_limit` such rejects in a row the exchange ends the connection. `Logon` and `Heartbeat` are free. All other
-requests count, also when they are rejected for another reason.
+requests count, also when they are rejected for another reason, and so does a `Heartbeat` with a wrong length.
 
 ### Requests
 
@@ -223,10 +228,10 @@ and its place in the queue if the price is the same and the quantity is not abov
 new order behind all others at its price. Quotes never trade on arrival: a side that would cross the best opposite price
 is rejected.
 
-An error in one side empties that side, and the rest of the message still counts. If the bid of an entry is at or above
-its ask, both sides are in error. These errors reject the whole message and leave the old quotes in place: a length that
-does not fit `entry_count`, no entries or too many, an unknown instrument, the same instrument twice, and an entry with no
-side selected.
+An error in one side empties that side, and the rest of the message still counts. If an entry has quantities for both
+sides and its bid is at or above its ask, both sides are in error. These errors reject the whole message and leave the
+old quotes in place: a length that does not fit `entry_count`, no entries or too many, an unknown instrument, the same
+instrument twice, and an entry with no side selected.
 
 `DeleteAllQuotes`, type 4, 24 bytes: deletes all quotes of the participant. `ReactivateQuotes`, type 7, 24 bytes: allows
 quotes again after protection has acted.
@@ -242,7 +247,7 @@ quotes again after protection has acted.
 
 | Offset | Type | Field | Meaning |
 |---:|---|---|---|
-| 16 | `u64` | `client_order_id` | Must be above that of the last accepted order |
+| 16 | `u64` | `client_order_id` | Must be above those of all accepted orders, also from earlier connections in this epoch |
 | 24 | `i32` | `price` | |
 | 28 | `i32` | `qty` | |
 | 32 | `u16` | `instrument` | |
@@ -253,16 +258,16 @@ quotes again after protection has acted.
 A day order rests until it is filled or the connection ends; there is no message to cancel it. If an order meets an
 order or quote of the same participant, its rest is cancelled.
 
-The exchange may **defer** orders in options: an order that could trade on arrival waits for a fixed time and then enters
-as if it had just arrived. An order is deferred once at most. Quotes and `DeleteAllQuotes` are never deferred, so a market
-maker can withdraw a quote while the order that would hit it waits.
+The exchange may **defer** orders in options: an order whose price meets the best price of the other side on arrival
+waits for a fixed time and then enters as if it had just arrived. An order is deferred once at most. Quotes and
+`DeleteAllQuotes` are never deferred, so a market maker can withdraw a quote while the order that would hit it waits.
 
 `SetProtection`, type 6, 32 bytes
 
 | Offset | Type | Field | Meaning |
 |---:|---|---|---|
 | 16 | `u64` | `window_ns` | 0 switches protection off |
-| 24 | `i32` | `volume_limit` | 0 switches protection off |
+| 24 | `i32` | `volume_limit` | 0 switches protection off; a negative one is rejected with reason 6 |
 | 28 | `u8` | `product` | 2 |
 | 29 | `u8` | `zero` | |
 | 30 | `u16` | `zero` | |
@@ -340,8 +345,8 @@ The sides with status 1 have consecutive order IDs from `first_order_id`, in the
 | 5 | Bad price |
 | 6 | Bad quantity |
 | 7 | Quotes are blocked until `ReactivateQuotes` |
-| 8 | `client_order_id` is not above that of the last accepted order |
-| 9 | No capacity: too many orders or price levels |
+| 8 | `client_order_id` is not above those of all accepted orders |
+| 9 | No capacity: too many orders, price levels or deferred orders |
 | 10 | Wrong message number; the connection ends |
 | 11 | Not allowed: a refused logon (the connection ends), a quote by a participant without that right, or a `product` without quotes |
 
