@@ -40,6 +40,10 @@ struct WorldScript {
                                      const WorldConfig& world,
                                      WorldScript& script);
 
+// Such lines, without their ends.
+[[nodiscard]] std::string Describe(const ScriptedMove& move);
+[[nodiscard]] std::string Describe(const ScriptedTrade& trade);
+
 }  // namespace strikeline
 
 #endif  // STRIKELINE_WORLD_SCRIPT_H_

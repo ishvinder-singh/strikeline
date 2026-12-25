@@ -31,8 +31,4 @@ Price Contracts::lowest_strike(std::size_t expiry) const {
   return options_[expiry * strikes_ * 2].strike;
 }
 
-Price Contracts::highest_strike(std::size_t expiry) const {
-  return options_[(expiry + 1) * strikes_ * 2 - 1].strike;
-}
-
 }  // namespace strikeline

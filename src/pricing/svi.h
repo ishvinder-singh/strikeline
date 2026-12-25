@@ -29,7 +29,8 @@ double ButterflyDensity(const SviCurve& curve, double k);
 
 // These check 81 points from `low` to `high`.
 //
-// Whether the variance is positive and no butterfly spread is free.
+// Whether no butterfly spread is free, and the variance is positive everywhere,
+// also beyond these points.
 bool HasNoButterflyArbitrage(const SviCurve& curve, double low, double high);
 // Whether options of the later expiry are worth at least as much as those of
 // the earlier one at the same k.

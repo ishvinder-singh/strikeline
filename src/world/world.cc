@@ -48,8 +48,10 @@ constexpr double kJumpFactor = 4;
 
 // Until the next arrival of a Poisson process.
 TimeNs DrawInterval(Random& random, double rate) {
+  // Longer than any run, and short enough to add it to a time.
+  constexpr double kLongest = 1e18;
   const double mean = static_cast<double>(kSecond) / rate;
-  return static_cast<TimeNs>(random.Exponential(mean)) + 1;
+  return static_cast<TimeNs>(std::min(random.Exponential(mean), kLongest)) + 1;
 }
 
 std::int32_t RoundDown(double price, std::int32_t tick) {

@@ -33,7 +33,6 @@ TEST(Contracts, AscendByExpiryStrikeAndType) {
   expect(7, 495'000, 1, OptionType::kCall);
   expect(12, 505'000, 1, OptionType::kPut);
   EXPECT_EQ(contracts.lowest_strike(1), Price(495'000));
-  EXPECT_EQ(contracts.highest_strike(1), Price(505'000));
 }
 
 TEST(VolSurface, AppliesFactorAndBump) {

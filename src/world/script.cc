@@ -92,4 +92,17 @@ std::string ReadTrades(std::string_view text, const WorldConfig& world,
       });
 }
 
+std::string Describe(const ScriptedMove& move) {
+  return std::to_string(move.time) + "ns, " +
+         std::to_string(move.value.units());
+}
+
+std::string Describe(const ScriptedTrade& trade) {
+  return std::to_string(trade.time) + "ns, " +
+         (trade.trader == TraderKind::kSniper ? "sniper" : "ordinary") + ", " +
+         std::to_string(trade.instrument) + ", " +
+         (trade.side == Side::kAsk ? "sell" : "buy") + ", " +
+         std::to_string(trade.qty);
+}
+
 }  // namespace strikeline

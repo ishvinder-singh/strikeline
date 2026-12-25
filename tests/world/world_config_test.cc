@@ -55,6 +55,9 @@ TEST(WorldConfig, RefusesWhatDoesNotFitTogether) {
   // Wings this steep would make deep options cheaper than closer ones.
   EXPECT_THAT(ErrorOf("surface_3 = 0.0165, 3, -0.45, 0, 0.001"),
               HasSubstr("surface_3 allows butterfly"));
+  // Good at the strikes, but far away the variance would be below 0.
+  EXPECT_THAT(ErrorOf("surface_1 = 0.00223693, 0.00426082, -1.5, 0, 0.1"),
+              HasSubstr("surface_1 allows butterfly"));
   EXPECT_THAT(ErrorOf("surface_2 = 0.001, 0.004, -0.5, 0, 0.1"),
               HasSubstr("surface_2 allows calendar"));
   EXPECT_THAT(ErrorOf("[exchange]\nsnapshot_interval_fut = 10us"),
@@ -68,7 +71,7 @@ TEST(WorldConfig, CentresTheStrikes) {
   EXPECT_EQ(contracts.option_count(), 198u);
   // 5013.25 is nearer to 5025 than to 5000.
   EXPECT_EQ(contracts.lowest_strike(0), Price(502'500 - 16 * 2'500));
-  EXPECT_EQ(contracts.highest_strike(2), Price(502'500 + 16 * 7'500));
+  EXPECT_EQ(contracts.option(3 * 2 * 33).strike, Price(502'500 + 16 * 7'500));
 }
 
 TEST(WorldScript, ReadsMovesAndTrades) {

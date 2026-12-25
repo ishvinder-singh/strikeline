@@ -458,5 +458,41 @@ TEST(World, PathDoesNotDependOnDelays) {
   EXPECT_EQ(wishes(prompt), wishes(late));
 }
 
+TEST_F(SniperTest, OrdersDoNotSurviveARestart) {
+  WorldConfig config = Quiet();
+  config.sniper_latency = kMillisecond;
+  WorldRunner runner(config, MoveTo(498'025, kMove));
+  EnterQuotes(runner);
+  runner.RunUntil(kMove);
+  EXPECT_TRUE(runner.world().next_is_order());
+  runner.Restart();
+  runner.RunUntil(kSecond);
+  EXPECT_THAT(runner.All<TraderOrder>(), testing::IsEmpty());
+}
+
+TEST(World, TakersOrderDoesNotSurviveARestart) {
+  WorldConfig config = Quiet();
+  config.quoters = 1;
+  config.taker_rate = 40;
+  WorldRunner runner(config);
+  while (!runner.world().next_is_order() && runner.now() < kSecond)
+    runner.Step();
+  ASSERT_TRUE(runner.world().next_is_order());
+  const TimeNs decided = runner.now();
+  runner.Restart();
+  runner.RunUntil(decided);
+  EXPECT_THAT(runner.All<TraderOrder>(), testing::IsEmpty());
+}
+
+// The next arrival can lie further ahead than a time can say.
+TEST(World, TinyRatesMeanNoArrivals) {
+  WorldConfig config = Quiet();
+  config.move_rate = config.taker_rate = 1e-12;
+  WorldRunner runner(config);
+  runner.RunUntil(kSecond);
+  EXPECT_THAT(runner.All<FutureMove>(), testing::SizeIs(1));
+  EXPECT_THAT(runner.All<TraderOrder>(), testing::IsEmpty());
+}
+
 }  // namespace
 }  // namespace strikeline

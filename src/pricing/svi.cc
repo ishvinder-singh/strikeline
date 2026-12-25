@@ -14,6 +14,11 @@ bool HoldsAtAllPoints(double low, double high, Check check) {
   return true;
 }
 
+// Over all k, if b >= 0 and |rho| <= 1. Otherwise there is none.
+double LowestVariance(const SviCurve& curve) {
+  return curve.a + curve.b * curve.sigma * std::sqrt(1 - curve.rho * curve.rho);
+}
+
 }  // namespace
 
 double SviCurve::Variance(double k) const {
@@ -40,8 +45,10 @@ double ButterflyDensity(const SviCurve& curve, double k) {
 }
 
 bool HasNoButterflyArbitrage(const SviCurve& curve, double low, double high) {
+  if (curve.b < 0 || std::abs(curve.rho) > 1 || LowestVariance(curve) <= 0)
+    return false;
   return HoldsAtAllPoints(low, high, [&curve](double k) {
-    return curve.Variance(k) > 0 && ButterflyDensity(curve, k) >= 0;
+    return ButterflyDensity(curve, k) >= 0;
   });
 }
 
