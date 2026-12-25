@@ -16,7 +16,10 @@
 namespace strikeline {
 namespace {
 
+using ::testing::AllOf;
+using ::testing::Each;
 using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::SizeIs;
@@ -101,6 +104,15 @@ TEST(Session, SequenceErrorDisconnects) {
               ElementsAre("Reject request_seq=2 reason=10"));
 }
 
+TEST(Session, SequenceIsCheckedBeforeAnythingElse) {
+  TestMarket market;
+  const ConnectionId client = market.Open();
+  market.SendBytes(client,
+                   AsBytes(Heartbeat{.header = HeaderFor<Heartbeat>(2, 0)}));
+  EXPECT_THAT(market.Take(client),
+              ElementsAre("Reject request_seq=2 reason=10"));
+}
+
 TEST(Session, NothingAfterADisconnectIsProcessed) {
   TestMarket market;
   const ConnectionId client = market.LogOn(kAnna);
@@ -137,6 +149,10 @@ TEST(Session, ServerSequenceContinues) {
       result.push_back(header.seq);
     return result;
   };
+  // A client without a participant has no numbers of its own.
+  const ConnectionId stranger = market.Open();
+  market.Send(stranger, DeleteAllQuotes{});
+  EXPECT_THAT(numbers(stranger), ElementsAre(0));
   ConnectionId anna = market.LogOn(kAnna);
   const ConnectionId ben = market.LogOn(kBen);
   market.Send(anna, DeleteAllQuotes{});
@@ -292,6 +308,71 @@ TEST(Session, HeartbeatTimeout) {
   EXPECT_FALSE(market.IsOpen(anna));
 }
 
+TEST(Session, LogonMustComeInTime) {
+  TestMarket market;
+  const ConnectionId slow = market.Open();
+  const ConnectionId late = market.Open();
+  const Logon logon{.header = HeaderFor<Logon>(1, 0), .participant = kAnna};
+  market.Advance(2 * kSecond);
+  market.SendBytes(slow, AsBytes(logon).first(1));
+  market.Advance(kSecond - 1);
+  EXPECT_TRUE(market.IsOpen(slow));
+  market.Send(late, Logon{.participant = kBen});
+  market.Advance(1);
+  // The byte has not bought more time, but the logon has.
+  EXPECT_FALSE(market.IsOpen(slow));
+  market.Advance(3 * kSecond - 2);
+  EXPECT_TRUE(market.IsOpen(late));
+  market.Advance(1);
+  EXPECT_FALSE(market.IsOpen(late));
+}
+
+TEST(Session, SilenceEndsWithAnyByte) {
+  TestMarket market;
+  market.set_client_heartbeats(false);
+  market.Advance(kSecond / 2);
+  const ConnectionId anna = market.Open();
+  market.Advance(kSecond / 2);
+  market.Send(anna, Logon{.participant = kAnna});
+  // The exchange counts its own silence from the answer to the logon.
+  market.Advance(kSecond - 1);
+  EXPECT_EQ(market.heartbeats(anna), 0);
+  market.Advance(1);
+  EXPECT_EQ(market.heartbeats(anna), 1);
+
+  market.Advance(kSecond);
+  const Heartbeat heartbeat{.header = HeaderFor<Heartbeat>(2, 0)};
+  market.SendBytes(anna, AsBytes(heartbeat).first(1));
+  market.Advance(3 * kSecond - 1);
+  EXPECT_TRUE(market.IsOpen(anna));
+  market.Advance(1);
+  EXPECT_FALSE(market.IsOpen(anna));
+}
+
+TEST(Session, NextClientStartsAfresh) {
+  TestMarket market;
+  const ConnectionId anna = market.LogOn(kAnna);
+  const NewOrder order = Buy(1, 1, 100, 1);
+  market.SendBytes(anna, AsBytes(order).first(20));  // half a message
+  market.Disconnect(anna);
+  const ConnectionId ben = market.LogOn(kBen);
+  ASSERT_EQ(ben, anna);  // the same number
+  market.Take(ben);
+  market.Send(ben, DeleteAllQuotes{});
+  EXPECT_THAT(market.Take(ben), ElementsAre("Ack request_seq=2 count=0"));
+}
+
+TEST(Session, MessagesCarryTheTimeOfTheirEvent) {
+  TestMarket market;
+  market.AdvanceTo(1'234);
+  const ConnectionId anna = market.LogOn(kAnna);
+  market.SendQuotes(anna, {BidOnly(1, 100, 5)});
+  market.Send(anna, DeleteAllQuotes{});
+  EXPECT_THAT(
+      market.TakeHeaders(anna),
+      AllOf(SizeIs(3), Each(Field(&MessageHeader::send_time_ns, 1'234))));
+}
+
 TEST(Session, BoundedOutputBuffer) {
   ExchangeConfig config = SmallExchange();
   config.max_unsent_bytes = 240;  // ten acknowledgements
@@ -312,6 +393,29 @@ TEST(Session, BoundedOutputBuffer) {
   EXPECT_FALSE(market.IsOpen(anna));
   // It ends like any other connection.
   EXPECT_THAT(market.Book(Product::kOptions), IsEmpty());
+}
+
+TEST(Session, NoFillIsLostInAFullBuffer) {
+  ExchangeConfig config = SmallExchange();
+  config.max_unsent_bytes = 80;
+  TestMarket market(config);
+  ConnectionId anna = market.LogOn(kAnna);
+  market.EnterQuotes(kQuoter, {AskOnly(1, 100, 1)});
+  market.SetCapacity(anna, 0);
+  // OrderAck fits (40 bytes), Fill does not (56), OrderDone would (32).
+  market.Send(anna, Buy(1, 1, 100, 2, kIoc));
+  EXPECT_FALSE(market.IsOpen(anna));
+
+  // The next client on this connection has an empty buffer.
+  const ConnectionId ben = market.LogOn(kBen);
+  ASSERT_EQ(ben, anna);
+  market.Send(ben, DeleteAllQuotes{});
+  EXPECT_TRUE(market.IsOpen(ben));
+  market.Disconnect(ben);
+
+  anna = market.LogOn(kAnna);
+  EXPECT_THAT(market.Take(anna),
+              ElementsAre(HasSubstr("resent_fills=1"), HasSubstr("Fill")));
 }
 
 TEST(Session, ResendsMoreFillsThanTheBufferHolds) {

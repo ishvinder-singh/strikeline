@@ -77,7 +77,9 @@ void Exchange::OnBytes(TimeNs now, ConnectionId connection,
                        std::span<const std::byte> bytes, ExchangeSink& sink) {
   Connection& c = connections_[connection];
   if (!c.open) return;
-  c.last_received = now;
+  // Before the logon, bytes do not buy more time. Otherwise strangers could
+  // keep all connections busy.
+  if (c.participant != kNobody) c.last_received = now;
   const bool intact =
       c.decoder.Feed(bytes, [&](std::span<const std::byte> message) {
         OnMessage(now, connection, message, sink);
@@ -117,7 +119,8 @@ void Exchange::OnMessage(TimeNs now, ConnectionId connection,
 
   const ParticipantId id = c.participant;
   Participant& participant = participants_[id];
-  const bool is_free = header.type == MessageType::kHeartbeat;
+  const bool fits = LengthFitsType(message);
+  const bool is_free = header.type == MessageType::kHeartbeat && fits;
   if (!is_free && !participant.window.Accept(now)) {
     if (++participant.rejects_in_a_row == config_.reject_limit) {
       RejectAndClose(now, connection, header.seq, RejectReason::kThrottled,
@@ -129,7 +132,7 @@ void Exchange::OnMessage(TimeNs now, ConnectionId connection,
     return;
   }
   if (!is_free) participant.rejects_in_a_row = 0;
-  if (LengthFitsType(message)) {
+  if (fits) {
     OnRequest(now, id, message);
   } else {
     RespondReject(now, id, header.seq, RejectReason::kMalformed);
@@ -140,10 +143,9 @@ void Exchange::OnMessage(TimeNs now, ConnectionId connection,
 void Exchange::LogOn(TimeNs now, ConnectionId connection,
                      std::span<const std::byte> message, ExchangeSink& sink) {
   Connection& c = connections_[connection];
-  Logon logon;
-  if (LengthFitsType(message)) logon = Load<Logon>(message);
-  if (c.participant != kNobody || !LengthFitsType(message) ||
-      logon.version != kProtocolVersion ||
+  const bool fits = LengthFitsType(message);
+  const Logon logon = fits ? Load<Logon>(message) : Logon{};
+  if (c.participant != kNobody || !fits || logon.version != kProtocolVersion ||
       logon.participant >= participants_.size() ||
       !participants_[logon.participant].config.may_log_on) {
     RejectAndClose(now, connection, Load<MessageHeader>(message).seq,
@@ -174,7 +176,7 @@ void Exchange::LogOn(TimeNs now, ConnectionId connection,
           .resent_fills = static_cast<std::uint32_t>(missed.size()),
           .window_used = participant.window.Used(now)},
       missed);
-  c.last_sent = now;
+  c.last_received = c.last_sent = now;
   Flush(connection, sink);
 }
 
@@ -322,7 +324,9 @@ void Exchange::EnterOrder(TimeNs now, ParticipantId participant,
     return RespondReject(now, participant, request_seq,
                          RejectReason::kCapacity);
   }
-  participants_[participant].last_client_order_id = order.client_order_id;
+  // While a deferred order waited, orders with higher numbers may have entered.
+  ClientOrderId& last_id = participants_[participant].last_client_order_id;
+  last_id = std::max(last_id, order.client_order_id);
   const auto result = matching_.EnterOrder(participant, order);
   Respond(now, participant,
           OrderAck{.client_order_id = order.client_order_id,
@@ -524,12 +528,7 @@ void Exchange::EndConnection(TimeNs now, ConnectionId connection,
   c.output.Clear();
   if (c.participant == kNobody) return;
 
-  Participant& p = participants_[c.participant];
-  p.connection = kNobody;
-  p.rejects_in_a_row = 0;
-  p.protection_window = 0;
-  p.quotes_blocked = false;
-  ResetProtectionCount(p);
+  EndSession(participants_[c.participant]);
   for (std::size_t i = deferred_.size(); i > 0; --i) {
     const DeferredOrder order = deferred_.front();
     deferred_.pop_front();
@@ -537,6 +536,14 @@ void Exchange::EndConnection(TimeNs now, ConnectionId connection,
   }
   matching_.DeleteEverything(c.participant);
   PublishFeeds(now, sink);
+}
+
+void Exchange::EndSession(Participant& participant) {
+  participant.connection = kNobody;
+  participant.rejects_in_a_row = 0;
+  participant.protection_window = 0;
+  participant.quotes_blocked = false;
+  ResetProtectionCount(participant);
 }
 
 void Exchange::Restart(TimeNs now, ExchangeSink& sink) {
@@ -547,13 +554,9 @@ void Exchange::Restart(TimeNs now, ExchangeSink& sink) {
     connections_[i].open = false;
   }
   for (Participant& p : participants_) {
-    p.connection = kNobody;
+    EndSession(p);
     p.window.Clear();
-    p.rejects_in_a_row = 0;
     p.last_client_order_id = 0;
-    p.protection_window = 0;
-    p.quotes_blocked = false;
-    ResetProtectionCount(p);
   }
   deferred_.clear();
   matching_.Restart(epoch_);

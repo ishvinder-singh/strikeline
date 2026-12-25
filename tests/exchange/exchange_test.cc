@@ -223,6 +223,14 @@ TEST(Exchange, MalformedMassQuoteLeavesOldQuotes) {
   std::memcpy(bytes.data(), &short_message, sizeof(short_message));
   market.SendBytes(anna, bytes);
   EXPECT_THAT(market.Take(anna), ElementsAre("Reject request_seq=9 reason=1"));
+  // The future has no quotes.
+  const MassQuote future{.header = HeaderFor<MassQuote>(10, 0, 44),
+                         .product = Product::kFuture,
+                         .entry_count = 1};
+  std::memcpy(bytes.data(), &future, sizeof(future));
+  market.SendBytes(anna, bytes);
+  EXPECT_THAT(market.Take(anna),
+              ElementsAre("Reject request_seq=10 reason=11"));
   EXPECT_EQ(market.Book(kOptions), before);
 }
 
@@ -310,6 +318,26 @@ TEST(Exchange, RequestsCountEvenIfRejectedLater) {
                                              "Reject request_seq=5 reason=3"));
 }
 
+TEST(Exchange, MalformedRequestsCount) {
+  ExchangeConfig config = SmallExchange();
+  config.participants[kAnna].message_limit = 2;
+  TestMarket market(config);
+  const ConnectionId anna = market.LogOn(kAnna);
+  market.Take(anna);
+  // Both are longer than their type. A right heartbeat would be free.
+  std::vector<std::byte> bytes(24);
+  const auto send = [&](const MessageHeader& header) {
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    market.SendBytes(anna, bytes);
+  };
+  send(HeaderFor<Heartbeat>(2, 0, 24));
+  send(HeaderFor<SetProtection>(3, 0, 24));
+  send(HeaderFor<Heartbeat>(4, 0, 24));
+  EXPECT_THAT(market.Take(anna), ElementsAre("Reject request_seq=2 reason=1",
+                                             "Reject request_seq=3 reason=1",
+                                             "Reject request_seq=4 reason=3"));
+}
+
 TEST(Exchange, LimitsTradersInTheProcess) {
   TestMarket market;
   const ConnectionId anna = market.LogOn(kAnna);
@@ -337,9 +365,10 @@ TEST(Exchange, DisconnectsAfterRepeatedRejects) {
   send(3);  // the accepted one starts the count again
   EXPECT_TRUE(market.IsOpen(anna));
   market.Take(anna);
+  market.Send(anna, Heartbeat{});  // does not start it again
   send(1);
   EXPECT_FALSE(market.IsOpen(anna));
-  EXPECT_THAT(market.Take(anna), ElementsAre("Reject request_seq=8 reason=3"));
+  EXPECT_THAT(market.Take(anna), ElementsAre("Reject request_seq=9 reason=3"));
 }
 
 ExchangeConfig WithDeferral(TimeNs deferral) {
@@ -382,6 +411,24 @@ TEST(Exchange, DefersAggressiveOrdersOnce) {
           "qty=5 leaves_qty=4 instrument=1 side=0 is_quote=0"));
   EXPECT_THAT(market.Book(kOptions),
               ElementsAre("1 bid 110x4 #5", "1 ask 120x2 #3"));
+}
+
+TEST(Exchange, AcceptsEachClientOrderIdOnce) {
+  TestMarket market(WithDeferral(1'000));
+  market.EnterQuotes(kQuoter, {AskOnly(1, 100, 5)});
+  ConnectionId anna = market.LogOn(kAnna);
+  market.Send(anna, Buy(1, 1, 100, 1, kIoc));  // deferred
+  market.Send(anna, Buy(2, 1, 50, 1));
+  market.Advance(1'000);
+  market.Take(anna);
+  // The release of order 1 must not make number 2 valid again.
+  market.Send(anna, Buy(2, 1, 50, 1));
+  EXPECT_THAT(market.Take(anna), ElementsAre("Reject request_seq=4 reason=8"));
+  market.Disconnect(anna);
+  anna = market.LogOn(kAnna);
+  market.Take(anna);
+  market.Send(anna, Buy(2, 1, 50, 1));
+  EXPECT_THAT(market.Take(anna), ElementsAre("Reject request_seq=2 reason=8"));
 }
 
 TEST(Exchange, DefersOnlyOptions) {
@@ -598,10 +645,12 @@ TEST(Exchange, RestartKeepsFillLog) {
   market.SendQuotes(anna, {BidOnly(1, 100, 5)});
   market.Send(anna, SetProtection{.window_ns = kSecond, .volume_limit = 1});
   market.EnterOrder(kSniper, Sell(0, 1, 100, 2, kIoc));
+  const ConnectionId stranger = market.Open();
   market.Restart();
   EXPECT_FALSE(market.IsOpen(anna));
   EXPECT_THAT(market.Book(kOptions), IsEmpty());
   EXPECT_THAT(market.Book(Product::kFuture), IsEmpty());
+  EXPECT_FALSE(market.IsOpen(stranger));
 
   anna = market.LogOn(kAnna);
   // The session number and the message numbers go on, and the fill comes
@@ -651,6 +700,16 @@ TEST(Exchange, FutureAlwaysHasBothSides) {
   EXPECT_THAT(market.Book(kFuture),
               ElementsAre("0 bid 9900x5 #8", "0 bid 9900x100 #9",
                           "0 ask 9950x100 #10"));
+}
+
+TEST(Exchange, FutureSideWithoutRoomStaysEmpty) {
+  ExchangeConfig config = SmallExchange();
+  config.max_resting_orders = 1;
+  TestMarket market(config);
+  market.MoveFuture(10'025);
+  EXPECT_THAT(market.Book(Product::kFuture), ElementsAre("0 bid 10000x100 #1"));
+  market.MoveFuture(10'075);
+  EXPECT_THAT(market.Book(Product::kFuture), ElementsAre("0 bid 10050x100 #3"));
 }
 
 TEST(Exchange, RejectsOrdersWithoutRoom) {

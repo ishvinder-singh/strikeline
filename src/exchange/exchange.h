@@ -27,7 +27,8 @@ namespace strikeline {
 //
 // It has no clock and does no input or output of its own. `now` must never go
 // backwards. Each call is processed completely, and its effects reach the sink
-// before it returns: first the responses, then the feed packets.
+// before it returns: first the responses, then the feed packets. A second logon
+// of a participant first ends the old connection, with its feed packets.
 class Exchange {
  public:
   // Starts with epoch 1.
@@ -139,6 +140,8 @@ class Exchange {
   void ReportFill(TimeNs now, const Trade& trade, const TradeParty& party);
   static void CountForProtection(Participant& participant, const Fill& fill);
   static void ResetProtectionCount(Participant& participant);
+  // Clears what a participant does not keep for its next connection.
+  static void EndSession(Participant& participant);
   template <class Message>
   void Respond(TimeNs now, ParticipantId participant, Message message);
   void RespondReject(TimeNs now, ParticipantId participant,

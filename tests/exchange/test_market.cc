@@ -14,6 +14,7 @@
 #include "exchange/exchange_config.h"
 #include "exchange/exchange_sink.h"
 #include "gtest/gtest.h"
+#include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/stream_decoder.h"
 #include "protocol/wire.h"
@@ -204,6 +205,7 @@ void TestMarket::Close(ConnectionId connection) {
 
 void TestMarket::SendPacket(Product channel, FeedStream stream,
                             std::span<const std::byte> packet) {
+  EXPECT_EQ(Load<PacketHeader>(packet).send_time_ns, ToWire());
   feed(channel).OnPacket(stream, packet);
   if (stream == FeedStream::kLineA) {
     events_.push_back("packet on " + std::to_string(static_cast<int>(channel)));

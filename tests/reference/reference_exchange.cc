@@ -244,7 +244,8 @@ void ReferenceExchange::EnterOrder(TimeNs now, ParticipantId participant,
          Reject{.request_seq = seq, .reason = RejectReason::kCapacity});
     return;
   }
-  last_order_ids_[participant] = order.client_order_id;
+  ClientOrderId& last_id = last_order_ids_[participant];
+  last_id = std::max(last_id, order.client_order_id);
   Resting incoming{.id = next_order_++,
                    .instrument = order.instrument,
                    .side = order.side,

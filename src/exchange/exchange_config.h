@@ -17,7 +17,8 @@ using ParticipantId = std::uint32_t;
 using ConnectionId = std::uint32_t;
 
 inline constexpr std::size_t kMaxParticipants = 16;
-// One more, so that a participant can always log on again.
+// One more, so that a participant can log on again before its old connection
+// has ended.
 inline constexpr std::size_t kMaxConnections = kMaxParticipants + 1;
 
 // Participant 0 keeps the future's two sides in the book.
