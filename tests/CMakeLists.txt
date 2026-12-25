@@ -44,6 +44,9 @@ sl_test(feed_test LINKS sl_test_tools sl_feed SOURCES
 sl_test(world_test LINKS sl_world SOURCES
   world/world_config_test.cc world/world_runner.cc world/world_test.cc)
 
+sl_test(maker_test LINKS sl_maker SOURCES
+  maker/message_budget_test.cc maker/order_state_test.cc maker/quoter_test.cc)
+
 sl_test(sim_test LINKS sl_test_tools sl_sim SOURCES
   sim/faults_test.cc sim/invariants_test.cc sim/network_test.cc sim/quoting_client.cc sim/simulator_test.cc)
 
@@ -70,6 +73,6 @@ if(NOT EMSCRIPTEN)
     add_test(NAME script.symbols COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_symbols.py
       $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol> $<TARGET_FILE:sl_book> $<TARGET_FILE:sl_exchange>
       $<TARGET_FILE:sl_pricing> $<TARGET_FILE:sl_feed> $<TARGET_FILE:sl_journal>
-      $<TARGET_FILE:sl_world>)
+      $<TARGET_FILE:sl_world> $<TARGET_FILE:sl_maker>)
   endif()
 endif()
