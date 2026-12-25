@@ -57,7 +57,8 @@ target_compile_definitions(sim_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}
 sl_test(alloc_test LINKS sl_sim SOURCES sim/alloc_test.cc)
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
-add_test(NAME script.golden_journals COMMAND Python3::Interpreter
+# In the browser build, CMake would run the target Python3::Interpreter with Node.js.
+add_test(NAME script.golden_journals COMMAND ${Python3_EXECUTABLE}
   ${PROJECT_SOURCE_DIR}/scripts/check_golden_journals.py ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:sl_sim_app>)
 
 if(NOT EMSCRIPTEN)

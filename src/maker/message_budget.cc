@@ -1,7 +1,6 @@
 #include "maker/message_budget.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
 
 #include "base/check.h"

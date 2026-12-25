@@ -16,7 +16,7 @@ namespace strikeline {
 
 // Which program wrote a journal. Takes two bytes in a file.
 // NOLINTNEXTLINE(performance-enum-size)
-enum class Program : std::uint16_t { kSim = 1, kWorld = 2, kMaker = 3 };
+enum class Program : std::uint16_t { kSim = 1, kLiveWorld = 2, kLiveMaker = 3 };
 
 // A journal file is this header, the configuration of the run as text, and then
 // the records.

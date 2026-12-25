@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include "base/time.h"
@@ -107,7 +106,7 @@ TEST(World, FillsAreAttributed) {
   Simulator simulator(input, client);
   simulator.Run();
   const auto journal = JournalReader::Open(simulator.journal());
-  ASSERT_TRUE(journal);
+  if (!journal) FAIL() << "unreadable";
   const MakerResults results = ComputeResults(input.config, *journal);
   EXPECT_EQ(results.ordinary_contracts, ordinary);
   EXPECT_EQ(results.sniper_contracts, snipers);

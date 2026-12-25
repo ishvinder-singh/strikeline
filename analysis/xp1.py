@@ -10,7 +10,7 @@ import sys
 
 import matplotlib.pyplot as plt
 import numpy as np
-from experiment import RESULTS, build, captured_edge, in_parallel, interval, simulate, write_csv
+from experiment import RESULTS, build, captured_edge, in_parallel, interval, shares, simulate, write_csv
 from matplotlib.colors import LinearSegmentedColormap
 
 POLICIES = ["batch", "worst_first", "delete_requote", "reserve_delete", "cost_based"]
@@ -43,9 +43,7 @@ def describe(runs):
     seconds = sum(run["duration"] for run in runs) / 1e9
     earned = sum(run["ordinary_edge"] for run in runs) / seconds
     lost = -sum(run["sniper_edge"] for run in runs) / seconds
-    live = np.mean([run["good_live_time"] / run["sides"] / run["duration"] for run in runs])
-    stale = np.mean([run["stale_time"] / run["duration"] for run in runs])
-    return earned, lost, live, stale
+    return earned, lost, *shares(runs)
 
 
 def report(cells):

@@ -61,6 +61,13 @@ def captured_edge(run):
     return (run["ordinary_edge"] + run["sniper_edge"]) / (run["duration"] / 1e9)
 
 
+def shares(runs):
+    """How much of the time a side had a quote that was not stale, and how much of it any quote was stale."""
+    live = np.mean([run["good_live_time"] / run["sides"] / run["duration"] for run in runs])
+    stale = np.mean([run["stale_time"] / run["duration"] for run in runs])
+    return live, stale
+
+
 def interval(differences):
     """A 95% bootstrap interval of the mean."""
     values = np.asarray(differences, dtype=float)
@@ -69,14 +76,18 @@ def interval(differences):
     return tuple(np.quantile(means, [0.025, 0.975]))
 
 
+def commit():
+    """With "-dirty" if a file differs from the commit. Results do not count, because they do not change results."""
+    name = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True)
+    changes = subprocess.run(["git", "diff", "--quiet", "HEAD", "--", ".", ":(exclude)results"], cwd=ROOT)
+    return name.stdout.strip() + ("-dirty" if changes.returncode else "")
+
+
 def write_csv(name, rows):
     """The first line names the commit that made the results."""
-    commit = subprocess.run(
-        ["git", "describe", "--always", "--dirty"], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.strip()
     RESULTS.mkdir(exist_ok=True)
     with (RESULTS / name).open("w", newline="") as file:
-        file.write(f"# commit {commit}\n")
+        file.write(f"# commit {commit()}\n")
         writer = csv.DictWriter(file, rows[0].keys(), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)

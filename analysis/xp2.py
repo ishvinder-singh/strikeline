@@ -16,7 +16,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from experiment import RESULTS, build, in_parallel, interval, run_simulator, simulate, write_csv
+from experiment import RESULTS, build, in_parallel, interval, run_simulator, shares, simulate, write_csv
 from journal import Journal
 
 LENGTHS = [50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000]  # microseconds
@@ -24,7 +24,8 @@ GRACES = [0, 50, 200, 1_000]
 MOVE_RATES = [10, 100]
 # With "keep", the market maker does nothing, so there is no time to wait before it acts.
 ACTIONS = [("keep", 0), *itertools.product(["widen", "delete"], GRACES)]
-KEPT = ["ordinary_edge", "sniper_edge", "sniper_trades", "gaps", "gaps_while_quoting", "good_live_time", "stale_time"]
+KEPT = ["ordinary_edge", "sniper_edge", "sniper_trades", "gaps", "gaps_while_quoting", "duration", "sides",
+        "good_live_time", "stale_time"]  # fmt: skip
 
 
 def market(move_rate, seconds):
@@ -52,13 +53,13 @@ def moves_to_lose(move_rate, seed, seconds, directory):
     return lost
 
 
-def costs_of(runs, move_rate, length, action, seeds):
-    """Per seed, what one gap costs."""
+def costs_of(runs, move_rate, length, action, seeds, sources=("ordinary_edge", "sniper_edge")):
+    """Per seed, what one gap costs, in edge from all or some of the sources."""
     costs = []
     for seed in range(1, seeds + 1):
         world = (move_rate, seed)
         without, result = runs[(world, 0, ACTIONS[0])], runs[(world, length, action)]
-        lost = sum(without[key] - result[key] for key in ("ordinary_edge", "sniper_edge"))
+        lost = sum(without[key] - result[key] for key in sources)
         costs.append(lost / max(1, result["gaps_while_quoting"]))
     return np.array(costs)
 
@@ -77,6 +78,21 @@ def describe(runs, move_rate, seeds):
             sign = "" if action == ACTIONS[0] else "+"
             cells.append(f"{costs.mean():{sign},.0f} ({low:{sign},.0f} to {high:{sign},.0f})")
         lines.append(f"| {action[0]} | {action[1]} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def explain(runs, seeds):
+    """A table of where the costs come from. A market maker that never quotes loses nothing to snipers."""
+    lines = [
+        "| Moves | Length | Action | Wait | Lost flow edge | Added pick-off loss | Good live share | Stale share |",
+        "|---:|---:|---|---:|---:|---:|---:|---:|",
+    ]
+    for move_rate, length, action in itertools.product(MOVE_RATES, LENGTHS, ACTIONS):
+        flow, loss = [costs_of(runs, move_rate, length, action, seeds, [key]).mean() for key in ("ordinary_edge", "sniper_edge")]
+        live, stale = shares([runs[((move_rate, seed), length, action)] for seed in range(1, seeds + 1)])
+        lines.append(
+            f"| {move_rate} | {length:,} | {action[0]} | {action[1]} | {flow:,.0f} | {loss:,.0f} | {live:.1%} | {stale:.3%} |"
+        )
     return lines
 
 
@@ -139,6 +155,7 @@ def main():
         share = sum(run["gaps_while_quoting"] for run in gaps) / sum(run["gaps"] for run in gaps)
         text += ["", f"**{move_rate} moves per second.** {share:.0%} of the gaps began while the market maker was quoting.", ""]
         text += describe(runs, move_rate, seeds)
+    text += ["", "Where the costs come from, per gap:", "", *explain(runs, seeds)]
     (RESULTS / "xp2.md").write_text("\n".join(text) + "\n")
     draw(runs, seeds)
 
