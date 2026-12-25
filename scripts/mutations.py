@@ -28,8 +28,8 @@ class Mutation:
     arguments: tuple[str, ...]
 
 
-def gtest(name):
-    return "tests/exchange_test", (f"--gtest_filter={name}",)
+def gtest(program, name):
+    return f"tests/{program}", (f"--gtest_filter={name}",)
 
 
 def fuzz(name):
@@ -41,19 +41,31 @@ MUTATIONS = {
         "src/exchange/matching.cc",
         "return old.price == price && qty <= old.qty;",
         "return old.price == price;",
-        *gtest("ExchangeVsReference.*"),
+        *gtest("exchange_test", "ExchangeVsReference.*"),
     ),
     "message_window_is_one_too_wide": Mutation(
         "src/exchange/exchange.cc",
         "window(configuration.message_limit,",
         "window(configuration.message_limit + (configuration.message_limit > 0 ? 1U : 0U),",
-        *gtest("Exchange.ThrottleIsASlidingWindow"),
+        *gtest("exchange_test", "Exchange.ThrottleIsASlidingWindow"),
     ),
     "deferred_order_is_deferred_again": Mutation(
         "src/exchange/exchange.cc",
         "  EnterOrder(now, deferred.participant, deferred.request_seq, deferred.order);",
         "  OnNewOrder(now, deferred.participant, deferred.request_seq, deferred.order);",
-        *gtest("Exchange.DefersAggressiveOrdersOnce"),
+        *gtest("exchange_test", "Exchange.DefersAggressiveOrdersOnce"),
+    ),
+    "feed_handler_installs_an_old_snapshot": Mutation(
+        "src/feed/feed_handler.cc",
+        "if (next_seq < next_seq_) return {};",
+        "",
+        *gtest("feed_test", "FeedHandler.RecoversFromSnapshot"),
+    ),
+    "heartbeat_does_not_reveal_a_lost_packet": Mutation(
+        "src/feed/feed_handler.cc",
+        "if (header.seq >= next_seq_) state_ = FeedState::kGap;",
+        "if (header.seq > next_seq_) state_ = FeedState::kGap;",
+        *gtest("feed_test", "FeedHandler.ArbitratesTwoLines"),
     ),
     "feed_decoder_does_not_check_an_index": Mutation(
         "src/protocol/feed_decoder.cc",

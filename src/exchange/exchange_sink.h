@@ -2,15 +2,13 @@
 #define STRIKELINE_EXCHANGE_EXCHANGE_SINK_H_
 
 #include <cstddef>
-#include <cstdint>
 #include <span>
 
 #include "base/types.h"
 #include "exchange/exchange_config.h"
+#include "protocol/feed_messages.h"
 
 namespace strikeline {
-
-enum class FeedStream : std::uint8_t { kLineA, kLineB, kSnapshot };
 
 // What the exchange does to the outside world: the simulator and the live
 // server implement it. Calls come in the order in which the bytes must leave.

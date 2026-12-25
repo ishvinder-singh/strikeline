@@ -9,7 +9,6 @@
 
 #include "base/types.h"
 #include "book/order_book.h"
-#include "exchange/exchange_sink.h"
 #include "protocol/feed_messages.h"
 
 namespace strikeline {

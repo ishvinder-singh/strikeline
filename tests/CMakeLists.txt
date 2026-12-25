@@ -29,10 +29,18 @@ target_compile_definitions(pricing_test PRIVATE SL_TEST_DATA="${CMAKE_CURRENT_SO
 sl_test(protocol_test LINKS sl_protocol SOURCES protocol/codec_test.cc protocol/describe.cc)
 
 sl_test(book_test LINKS sl_book SOURCES book/order_book_test.cc)
-sl_test(exchange_test LINKS sl_exchange SOURCES
-  exchange/exchange_test.cc exchange/exchange_vs_reference_test.cc exchange/feed_checker.cc exchange/feed_test.cc
-  exchange/message_dump.cc exchange/session_test.cc exchange/test_market.cc protocol/describe.cc
+
+# What several test programs share.
+add_library(sl_test_tools STATIC
+  exchange/feed_checker.cc exchange/message_dump.cc exchange/test_market.cc protocol/describe.cc
   reference/reference_exchange.cc)
+target_include_directories(sl_test_tools PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(sl_test_tools PUBLIC sl_exchange GTest::gtest)
+
+sl_test(exchange_test LINKS sl_test_tools SOURCES
+  exchange/exchange_test.cc exchange/exchange_vs_reference_test.cc exchange/feed_test.cc exchange/session_test.cc)
+sl_test(feed_test LINKS sl_test_tools sl_feed SOURCES
+  feed/feed_handler_test.cc feed/feed_tape.cc feed/feed_vs_exchange_test.cc)
 
 if(NOT EMSCRIPTEN)
   find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
@@ -43,6 +51,6 @@ if(NOT EMSCRIPTEN)
   if(NOT SL_SANITIZE)
     add_test(NAME script.symbols COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_symbols.py
       $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol> $<TARGET_FILE:sl_book> $<TARGET_FILE:sl_exchange>
-      $<TARGET_FILE:sl_pricing>)
+      $<TARGET_FILE:sl_pricing> $<TARGET_FILE:sl_feed>)
   endif()
 endif()

@@ -13,6 +13,7 @@
 #include "exchange/exchange_config.h"
 #include "exchange/exchange_sink.h"
 #include "protocol/feed_decoder.h"
+#include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/stream_decoder.h"
 #include "protocol/wire.h"

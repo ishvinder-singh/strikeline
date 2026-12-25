@@ -10,7 +10,6 @@
 
 #include "base/types.h"
 #include "book/order_book.h"
-#include "exchange/exchange_sink.h"
 #include "gtest/gtest.h"
 #include "protocol/feed_decoder.h"
 #include "protocol/feed_messages.h"

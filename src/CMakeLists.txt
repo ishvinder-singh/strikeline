@@ -12,5 +12,6 @@ sl_library(protocol SOURCES protocol/feed_decoder.cc protocol/order_messages.cc 
 sl_library(book SOURCES book/order_book.cc LINKS sl_base)
 sl_library(exchange LINKS sl_base sl_protocol sl_book SOURCES
   exchange/exchange.cc exchange/feed_publisher.cc exchange/matching.cc exchange/output_queue.cc)
+sl_library(feed SOURCES feed/feed_handler.cc LINKS sl_base sl_protocol sl_book)
 sl_library(pricing LINKS sl_base SOURCES
   pricing/black76.cc pricing/contracts.cc pricing/svi.cc pricing/vol_surface.cc)

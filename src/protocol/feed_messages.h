@@ -13,6 +13,11 @@ namespace strikeline {
 
 inline constexpr std::size_t kMaxPacketBytes = 1400;
 
+// Each channel has two lines, which carry the same packets, and a stream of
+// snapshots.
+enum class FeedStream : std::uint8_t { kLineA, kLineB, kSnapshot };
+inline constexpr std::size_t kFeedStreamCount = 3;
+
 enum class PacketKind : std::uint8_t {
   kIncremental = 0,
   kSnapshot = 1,

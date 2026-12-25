@@ -12,7 +12,6 @@
 #include "base/types.h"
 #include "book/order_book.h"
 #include "exchange/exchange_config.h"
-#include "exchange/exchange_sink.h"
 #include "gtest/gtest.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
