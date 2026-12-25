@@ -12,6 +12,7 @@ RULES = {
     "protocol": ({"base"}, 600),
     "book": ({"base"}, 400),
     "exchange": ({"base", "protocol", "book", "journal"}, 1400),
+    "pricing": ({"base"}, 700),
 }
 
 

@@ -2,4 +2,4 @@
 name = "strikeline-analysis"
 version = "0"
 requires-python = ">=3.12"
-dependencies = ["mpmath"]
+dependencies = ["mpmath", "scipy"]

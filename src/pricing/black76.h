@@ -1,0 +1,25 @@
+#ifndef STRIKELINE_PRICING_BLACK76_H_
+#define STRIKELINE_PRICING_BLACK76_H_
+
+#include "pricing/contracts.h"
+
+namespace strikeline {
+
+struct OptionPrice {
+  double value = 0;
+  // How the value changes with the future's price, delta with that price, and
+  // the value with volatility (per 1.00, not per percentage point).
+  double delta = 0;
+  double gamma = 0;
+  double vega = 0;
+};
+
+// Black's formula of 1976 for a European option on a future, with interest rate
+// 0. `variance` is the square of the volatility times the time to expiry.
+// Every argument must be above 0. Prices and the result have the same unit.
+OptionPrice Black76(OptionType type, double future, double strike,
+                    double variance, double years);
+
+}  // namespace strikeline
+
+#endif  // STRIKELINE_PRICING_BLACK76_H_
