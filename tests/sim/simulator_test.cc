@@ -230,8 +230,13 @@ TEST(Journal, NamesScriptedMovesAndTrades) {
   const SimInput input =
       ExampleInput("50300us, 499025\n", "50320us, sniper, 3, sell, 1\n");
   EXPECT_THAT(DescribeInput(input),
-              HasSubstr("# move: 50300000ns, 499025\n"
+              HasSubstr("# moves: 1\n# move: 50300000ns, 499025\n"
+                        "# trades: 1\n"
                         "# trade: 50320000ns, sniper, 3, sell, 1\n"));
+  // An empty list means that nothing moves. Without one, the world draws.
+  EXPECT_THAT(DescribeInput(ExampleInput("", "")),
+              HasSubstr("# moves: 0\n# trades: 0\n"));
+  EXPECT_THAT(DescribeInput(SimInput{}), testing::Not(HasSubstr("# moves")));
 }
 
 // What has happened over many runs, so that no check passes because nothing
@@ -514,6 +519,42 @@ TEST(Sim, DemandsRecoveryAfterTheLastHarm) {
   EXPECT_EQ(violated(4 * kSecond, "100ms, F1, a, 1", "850ms, 499025"),
             "recovery");
   EXPECT_EQ(violated(4 * kSecond, "950ms, F1, a, 1"), "recovery");
+}
+
+// If one line lags far behind, the other's packets can fill a handler's buffer
+// again and again. Two lines that are equally slow do no harm.
+TEST(Sim, DemandsNoRecoveryIfOneLineLagsFarBehind) {
+  const auto violated = [](TimeNs line_a, TimeNs line_b, TimeNs jitter) {
+    SimInput input = ExampleInput("", "");
+    input.config.world.duration = 10 * kSecond;
+    input.config.delay_line_a = line_a;
+    input.config.delay_line_b = line_b;
+    input.config.delay_jitter = jitter;
+    ScriptedClient client({});
+    Simulator simulator(input, client);
+    simulator.Run();
+    return simulator.violation().value_or(Violation{}).invariant;
+  };
+  EXPECT_EQ(violated(kSecond, kSecond, 0), "recovery");
+  EXPECT_EQ(violated(kMillisecond, 0, 0), "recovery");
+  EXPECT_EQ(violated(kMillisecond + 1, 0, 0), "");
+  EXPECT_EQ(violated(0, kSecond, 0), "");
+  EXPECT_EQ(violated(0, 0, 51 * kMicrosecond), "");
+}
+
+// A restart waits until the exchange has done the work that came before.
+TEST(Sim, CountsRecoveryFromTheRestartItself) {
+  std::string trades;
+  for (int i = 0; i < 1'000; ++i) trades += "0ns, ordinary, 0, buy, 1\n";
+  SimInput input = ExampleInput("", trades.c_str());
+  input.config.world.exchange_cost = kMillisecond;
+  input.config.world.duration = 4 * kSecond + 50 * kMillisecond;
+  ASSERT_EQ(ReadFaults("100ms, F12, -, -", input.faults), "");
+  ScriptedClient client({});
+  Simulator simulator(input, client);
+  simulator.Run();
+  EXPECT_THAT(TimesOf<EpochStarted>(simulator), ElementsAre(0, kSecond));
+  EXPECT_FALSE(simulator.violation());
 }
 
 // A loss waits for a packet that changes the book. In a quiet market that can

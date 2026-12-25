@@ -57,7 +57,8 @@ if(NOT EMSCRIPTEN)
   add_test(NAME script.python_reads_journal COMMAND Python3::Interpreter
     ${PROJECT_SOURCE_DIR}/scripts/check_journal_reader.py $<TARGET_FILE:journal_test>)
   set(scenario ${PROJECT_SOURCE_DIR}/scenarios/base.ini)
-  add_test(NAME sl_sim.runs_a_scenario COMMAND sl_sim_app ${scenario} --set world.duration=2s --set sim.profile=hostile
+  # Long enough for the check that the feed handlers recover.
+  add_test(NAME sl_sim.runs_a_scenario COMMAND sl_sim_app ${scenario} --set world.duration=8s --set sim.profile=hostile
     --seeds 1-3)
   add_test(NAME sl_sim.names_a_wrong_key COMMAND sl_sim_app ${scenario} --set world.speed=1)
   set_tests_properties(sl_sim.names_a_wrong_key PROPERTIES PASS_REGULAR_EXPRESSION "unknown key 'speed'")

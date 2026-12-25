@@ -59,6 +59,9 @@ TEST(Faults, NamesTheLineOfAnError) {
   EXPECT_THAT(ErrorOf("1ms, F8, a, 1ms"), HasSubstr("cannot have the lines"));
   EXPECT_THAT(ErrorOf("1ms, F1, a, 0"), HasSubstr("out of range"));
   EXPECT_THAT(ErrorOf("1ms, F1, a, 1ms"), HasSubstr("not a count"));
+  EXPECT_THAT(ErrorOf("1ms, F5, a, 0ms"), HasSubstr("out of range"));
+  EXPECT_EQ(ErrorOf("1ms, F5, a, 1000000s"), "");
+  EXPECT_THAT(ErrorOf("1ms, F5, a, 1000001s"), HasSubstr("out of range"));
   EXPECT_THAT(ErrorOf("1ms, F5, a, 1"), HasSubstr("with a unit"));
   EXPECT_THAT(ErrorOf("1ms, F12, -, 1"), HasSubstr("has no size"));
 }

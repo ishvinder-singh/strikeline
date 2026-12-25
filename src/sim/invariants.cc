@@ -92,17 +92,19 @@ void Invariants::OnIncrementalPacket(TimeNs now, Product channel,
     if constexpr (std::is_same_v<Message, OrderExecute>) OnTrade(now, message);
   });
   const auto header = Load<PacketHeader>(packet);
+  Channel& c = channels_[IndexOf(channel)];
+  c.last_sent = {.epoch = header.epoch, .seq = header.seq};
   if ((header.flags & kLastPacket) == 0) return;
-  channels_[IndexOf(channel)].expected.push_back(
-      {.packet = {.epoch = header.epoch, .seq = header.seq},
-       .digest = exchange.book(channel).Digest()});
+  c.expected.push_back(
+      {.packet = c.last_sent, .digest = exchange.book(channel).Digest()});
 }
 
 void Invariants::OnTrade(TimeNs now, const OrderExecute& trade) {
   const MatchMade match =
       unpublished_.empty() ? MatchMade{} : unpublished_.front();
   if (match.trade_id != trade.trade_id || match.price != trade.price ||
-      match.qty != trade.qty || match.instrument != trade.instrument) {
+      match.qty != trade.qty || match.instrument != trade.instrument ||
+      match.incoming_side == trade.side) {
     Fail("trades", now,
          "trade " + std::to_string(trade.trade_id) +
              " of the feed is not the next one in the exchange's records");
@@ -131,6 +133,12 @@ void Invariants::OnClientBook(TimeNs now, Product channel,
          "the client calls its book complete after " +
              describe(belief.last_packet) + ", but has heard of " +
              describe(c.newest));
+  }
+  // A new epoch can begin with a heartbeat instead of a packet.
+  if (belief.last_packet > std::max(c.newest, c.last_sent)) {
+    Fail("client_sync", now,
+         "the client calls its book complete after " +
+             describe(belief.last_packet) + ", which nobody has sent");
   }
   while (!c.expected.empty() && c.expected.front().packet < belief.last_packet)
     c.expected.pop_front();

@@ -74,6 +74,7 @@ std::string ReadLines(std::string_view text, const Rule& rule, Fault& fault) {
 std::string ReadSize(std::string_view text, const Rule& rule, Fault& fault) {
   // An experiment may go beyond what the profiles draw.
   constexpr std::int64_t kMaxCount = 1'000'000;
+  constexpr TimeNs kMaxDuration = 1'000'000 * kSecond;
   if (rule.max_count == 0 && rule.max_duration == 0) {
     return text == "-" ? "" : std::string(rule.name) + " has no size, write -";
   }
@@ -83,7 +84,12 @@ std::string ReadSize(std::string_view text, const Rule& rule, Fault& fault) {
     fault.count = count;
     return {};
   }
-  if (rule.max_duration > 0) return ParseTime(text, fault.duration);
+  if (rule.max_duration > 0) {
+    std::string error = ParseTime(text, fault.duration);
+    if (!error.empty()) return error;
+    const bool fits = fault.duration > 0 && fault.duration <= kMaxDuration;
+    return fits ? "" : Quote(text) + " is out of range";
+  }
   return Quote(text) + " is not a count";
 }
 

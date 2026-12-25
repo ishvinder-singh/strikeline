@@ -1,8 +1,12 @@
 #include "sim/invariants.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/time.h"
@@ -14,6 +18,7 @@
 #include "journal/records.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
+#include "sim/sim_client.h"
 #include "tests/exchange/test_market.h"
 #include "tests/protocol/packet_builder.h"
 #include "tests/reference/reference_oracle.h"
@@ -77,8 +82,11 @@ TEST_F(InvariantsTest, ANewEpochStartsANewWindow) {
 TEST_F(InvariantsTest, ComparesTheTradesOfRecordsAndFeed) {
   const MatchMade match{
       .trade_id = 7, .price = Price(10), .qty = 3, .instrument = 1};
-  const OrderExecute good{
-      .instrument = 1, .trade_id = 7, .price = Price(10), .qty = 3};
+  const OrderExecute good{.side = Side::kAsk,
+                          .instrument = 1,
+                          .trade_id = 7,
+                          .price = Price(10),
+                          .qty = 3};
   // The violation if the exchange records a match and publishes `trades`.
   const auto violated = [&](const auto&... trades) {
     Invariants invariants(Config(), nullptr, 1);
@@ -105,6 +113,9 @@ TEST_F(InvariantsTest, ComparesTheTradesOfRecordsAndFeed) {
   EXPECT_EQ(violated(other), "trades");
   other = good;
   other.instrument = 2;
+  EXPECT_EQ(violated(other), "trades");
+  other = good;
+  other.side = Side::kBid;
   EXPECT_EQ(violated(other), "trades");
 }
 
@@ -172,6 +183,62 @@ TEST_F(InvariantsTest, AClientMustNotIgnoreWhatItHasHeard) {
   EXPECT_EQ(Name(invariants_), "client_sync");
 }
 
+TEST_F(InvariantsTest, AClientMustNotClaimWhatNobodySent) {
+  const OrderBook book(kFutureId, 1, 16);
+  const auto believe = [&](std::uint16_t epoch, std::uint64_t seq) {
+    invariants_.OnClientBook(
+        9, Product::kFuture,
+        {.last_packet = {.epoch = epoch, .seq = seq}, .book = &book});
+  };
+  // The first of two packets of a transaction. A snapshot can cover it before
+  // it arrives.
+  invariants_.OnIncrementalPacket(
+      5, Product::kFuture,
+      MakePacket({.seq = 1, .epoch = 1, .channel = Product::kFuture}),
+      market_.exchange());
+  believe(1, 1);
+  // A new epoch without packets.
+  invariants_.OnDelivery(
+      Product::kFuture, {.seq = 0, .epoch = 2, .kind = PacketKind::kHeartbeat});
+  believe(2, 0);
+  EXPECT_EQ(Name(invariants_), "none");
+  believe(2, 1);
+  EXPECT_EQ(Name(invariants_), "client_sync");
+}
+
+// Has complete books of the given channels.
+class StubClient final : public SimClient {
+ public:
+  explicit StubClient(std::vector<Product> channels)
+      : channels_(std::move(channels)) {}
+
+  void OnFeedPacket(TimeNs /*now*/, Product /*channel*/, FeedStream /*stream*/,
+                    std::span<const std::byte> /*packet*/,
+                    ClientSink& /*sink*/) override {}
+  void OnTimer(TimeNs /*now*/, ClientSink& /*sink*/) override {}
+  [[nodiscard]] TimeNs NextTimer() const override { return kNever; }
+  [[nodiscard]] std::optional<Belief> BeliefAbout(
+      Product channel) const override {
+    if (std::ranges::find(channels_, channel) == channels_.end()) return {};
+    return Belief{.last_packet = {}, .book = &book_};
+  }
+
+ private:
+  std::vector<Product> channels_;
+  OrderBook book_{kFutureId, 1, 16};
+};
+
+TEST_F(InvariantsTest, RecoveryMeansBothChannels) {
+  const auto violated = [](std::vector<Product> channels) {
+    Invariants invariants(Config(), nullptr, 1);
+    invariants.OnRecoveryTime(5, StubClient(std::move(channels)));
+    return Name(invariants);
+  };
+  EXPECT_EQ(violated({Product::kFuture, Product::kOptions}), "none");
+  EXPECT_EQ(violated({Product::kFuture}), "recovery");
+  EXPECT_EQ(violated({Product::kOptions}), "recovery");
+}
+
 TEST_F(InvariantsTest, ComparesTheBookOfTheOracle) {
   ReferenceOracle oracle(Config());
   Invariants invariants(Config(), &oracle, 2);
@@ -189,6 +256,10 @@ TEST_F(InvariantsTest, ComparesTheBookOfTheOracle) {
   EXPECT_EQ(Name(invariants), "exchange_book");
   EXPECT_THAT(invariants.violation().value_or(Violation{}).what,
               HasSubstr("order 3 is not in the reference exchange"));
+  // At the end, after fewer requests than the interval.
+  Invariants at_end(Config(), &oracle, 2);
+  at_end.OnEnd(0, market_.exchange());
+  EXPECT_EQ(Name(at_end), "exchange_book");
 }
 
 }  // namespace

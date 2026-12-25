@@ -26,7 +26,7 @@ struct Violation {
   // exchange_book: equals the book of a second exchange
   // client_book:   equals the exchange's after the same packet
   // client_sync:   a client that has heard of a later packet does not call its
-  //                book complete
+  //                book complete, nor one after a packet that nobody has sent
   // recovery:      the client's books are complete some time after the last
   //                fault
   // trades:        the feed shows the trades that the exchange has recorded
@@ -84,6 +84,7 @@ class Invariants {
   struct Channel {
     std::deque<Expected> expected;  // that the client has not reached yet
     PacketId newest;                // of which the client has heard
+    PacketId last_sent;             // by the exchange
   };
 
   void OnRequest(TimeNs now, const RequestHandled& request);

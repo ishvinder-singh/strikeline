@@ -35,6 +35,9 @@ namespace {
 constexpr TimeNs kReconnectDelay = 100 * kMillisecond;
 // Requests between two comparisons with the second exchange.
 constexpr std::uint64_t kComparisonInterval = 50;
+// If one line lags further behind the other, the packets that come meanwhile
+// can fill a feed handler's buffer again and again.
+constexpr TimeNs kLargestLag = kMillisecond;
 
 }  // namespace
 
@@ -46,10 +49,12 @@ std::string DescribeInput(const SimInput& input) {
   for (const Fault& fault : input.faults)
     text += "# fault: " + Describe(fault) + "\n";
   if (input.script.moves) {
+    text += "# moves: " + std::to_string(input.script.moves->size()) + "\n";
     for (const ScriptedMove& move : *input.script.moves)
       text += "# move: " + Describe(move) + "\n";
   }
   if (input.script.trades) {
+    text += "# trades: " + std::to_string(input.script.trades->size()) + "\n";
     for (const ScriptedTrade& trade : *input.script.trades)
       text += "# trade: " + Describe(trade) + "\n";
   }
@@ -122,10 +127,13 @@ bool Simulator::HadTimeToRecover() const {
   // Without snapshots, a gap may never close.
   if (snapshots_future == 0 || snapshots_options == 0) return false;
   // Hardly any random delay is 20 times as long as their mean.
+  const TimeNs jitter = 20 * config.delay_jitter;
+  const auto [faster, slower] =
+      std::minmax({config.delay_line_a, config.delay_line_b});
+  if (slower - faster + jitter > kLargestLag) return false;
   const TimeNs needed = 3 * kSecond +
                         2 * std::max(snapshots_future, snapshots_options) +
-                        std::max(config.delay_line_a, config.delay_line_b) +
-                        20 * config.delay_jitter;
+                        slower + jitter;
   return std::max(network_.last_harm(), last_restart_) + needed <= now_;
 }
 
@@ -185,7 +193,6 @@ void Simulator::OnFault(const Fault& fault) {
     cut_after_ = static_cast<std::size_t>(fault.count);
   } else if (fault.type == FaultType::kRestart) {
     arrivals_.push_back({.time = now_, .type = EventType::kRestart});
-    last_restart_ = now_;
   } else if (fault.type == FaultType::kSnapshot) {
     world_.exchange().SendSnapshot(now_, Product::kFuture, *this);
   } else {
@@ -313,6 +320,7 @@ void Simulator::OnArrival(const Event& arrival) {
       break;
     default:
       world_.Restart(now_, *this);
+      last_restart_ = now_;
       break;
   }
 }

@@ -37,7 +37,8 @@ struct SimInput {
   std::string commit;  // of the source code, for the journal's header
 };
 
-// The configuration, and the faults as comments, for the journal.
+// The configuration, and as comments the faults and the script, for the
+// journal.
 [[nodiscard]] std::string DescribeInput(const SimInput& input);
 
 // Runs the world, a network with faults, and a client in one thread and in

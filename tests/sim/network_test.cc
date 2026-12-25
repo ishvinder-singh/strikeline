@@ -108,6 +108,9 @@ TEST(Network, KnowsWhenAFaultLastDidHarm) {
   network.Begin(
       {.type = FaultType::kRepeatOrDelay, .line_a = true, .count = 1});
   EXPECT_EQ(send(20'000, kLineA, kIncremental), 30'000);
+  network.Begin({.type = FaultType::kLostSnapshots, .count = 1});
+  EXPECT_EQ(send(40'000, FeedStream::kSnapshot, PacketKind::kSnapshot), 40'000);
+  EXPECT_EQ(send(50'000, FeedStream::kSnapshot, PacketKind::kSnapshot), 40'000);
 }
 
 TEST(Network, DeadLinesLoseEverythingButSnapshots) {

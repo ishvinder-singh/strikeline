@@ -36,8 +36,9 @@ struct FeedUpdate {
 // packet that the line has not delivered.
 struct StreamCounters {
   std::uint64_t packets = 0;
-  std::uint64_t rejected = 0;  // malformed, of another channel or an old epoch
-  std::uint64_t first = 0;     // arrived here before the other line had it
+  // Malformed, of another channel or an old epoch, or with the last number.
+  std::uint64_t rejected = 0;
+  std::uint64_t first = 0;  // arrived here before the other line had it
   std::uint64_t duplicates = 0;
   std::uint64_t gaps = 0;
 };

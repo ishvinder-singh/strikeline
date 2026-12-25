@@ -34,12 +34,13 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 build/release/apps/sl_sim scenarios/base.ini --set sim.profile=hostile --set world.duration=20s --seeds 1-100 --shrink
 ```
 
-This runs 100 markets of 20 s, each with one to ten faults: packets are lost, repeated or late, lines go dead, or the
-exchange restarts. The simulator checks that
+This runs 100 markets of 20 s, each with one to ten faults: packets are lost, repeated or late, lines go dead, the
+exchange restarts, or the connection for orders stalls or breaks. The last two do nothing here yet, because the client
+of `sl_sim` only listens to the feed. The simulator checks that
 
 - after each transaction, a feed handler that calls itself in sync has the same order book as the exchange;
-- a feed handler that has heard of a later packet does not call itself in sync;
-- the feed handlers are in sync again some time after the last fault;
+- a feed handler does not call itself in sync if it has heard of a later packet, or claims one that was never sent;
+- the feed handlers are in sync again some time after the last fault, unless one line lags over 1 ms behind the other;
 - the exchange has the same book as the second, simpler exchange, after every 50 requests and at the end;
 - the feed shows the trades that the exchange has recorded;
 - no participant gets more messages accepted than its limit allows. So far only the simulator's own tests put this one
@@ -49,7 +50,7 @@ If a run breaks a rule, `--shrink` leaves out faults for as long as the rule sti
 needed. As a trial, I made the feed handler treat a later packet as the next one. 8 of the first 20 runs failed, and one
 of them shrank from ten faults to a single packet that was 501 ns late.
 
-`--set sim.journal=FILE` writes a record of each run's events to a file, which `python3 analysis/journal.py FILE` prints.
+`--set sim.journal=FILE` writes a record of each run's events to a file. `python3 analysis/journal.py FILE` prints it.
 
 ## Linux
 
