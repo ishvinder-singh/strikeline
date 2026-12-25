@@ -136,11 +136,12 @@ std::vector<Fault> DrawFaults(std::string_view profile, std::uint64_t seed,
     const Rule& rule =
         rules[static_cast<std::size_t>(random.Index(std::ssize(rules)))];
     const std::int64_t line = random.Index(3);
-    const bool has_duration =
-        random.Index(2) == 0 ? rule.max_duration > 0 : rule.max_count == 0;
+    const bool prefers_count = random.Index(2) == 1;
     // The square makes small faults more frequent than large ones.
     const double uniform = random.Uniform();
-    const double size = uniform * uniform;
+    const auto draw_size = [size = uniform * uniform](std::int64_t max) {
+      return 1 + static_cast<std::int64_t>(size * static_cast<double>(max));
+    };
 
     Fault fault{.start = static_cast<TimeNs>(start), .type = rule.type};
     if (rule.lines == Lines::kBoth ||
@@ -150,16 +151,10 @@ std::vector<Fault> DrawFaults(std::string_view profile, std::uint64_t seed,
       fault.line_a = line % 2 == 0;
       fault.line_b = !fault.line_a;
     }
-    if (has_duration) {
-      if (rule.max_duration > 0) {
-        fault.duration =
-            1 + static_cast<TimeNs>(size *
-                                    static_cast<double>(rule.max_duration - 1));
-      }
-    } else {
-      fault.count = 1 + static_cast<std::int64_t>(
-                            size * static_cast<double>(rule.max_count));
-      fault.count = std::min(fault.count, rule.max_count);
+    if (rule.max_count > 0 && (prefers_count || rule.max_duration == 0)) {
+      fault.count = draw_size(rule.max_count);
+    } else if (rule.max_duration > 0) {
+      fault.duration = draw_size(rule.max_duration);
     }
     faults.push_back(fault);
   }

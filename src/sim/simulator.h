@@ -50,8 +50,7 @@ class Simulator final : private ExchangeSink, private ClientSink {
  public:
   // `client` and `oracle` must outlive the simulator. `oracle` may be null.
   Simulator(const SimInput& input, SimClient& client,
-            BookOracle* oracle = nullptr,
-            std::uint64_t comparison_interval = 1'000);
+            BookOracle* oracle = nullptr);
 
   // Runs to the end, or to the first violation of an invariant.
   void Run();
@@ -71,6 +70,7 @@ class Simulator final : private ExchangeSink, private ClientSink {
   // The last four happen at the exchange, which may be busy at that time.
   enum class EventType : std::uint8_t {
     kFault,
+    kStart,  // the market opens
     kConnect,
     kPacket,       // reaches the client
     kClientBytes,  // reach the client
@@ -103,6 +103,8 @@ class Simulator final : private ExchangeSink, private ClientSink {
     bool exchange_open = false;
     bool cut = false;  // nothing new gets through
   };
+
+  [[nodiscard]] bool HadTimeToRecover() const;
 
   // Events
   void Push(Event event);

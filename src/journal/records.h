@@ -207,10 +207,10 @@ struct Audit {
   std::uint16_t zero2 = 0;
 };
 
-// Like "Match".
+// Like "MatchMade".
 std::string_view NameOf(RecordType type);
 
-// Like "1500000 kExchange #3 Match trade_id=1 ...".
+// Like "1500000 exchange #3 MatchMade trade_id=1 ...".
 std::string Describe(const Record& record);
 
 // All record types, actors and the file header as JSON, for readers in other

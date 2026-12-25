@@ -1,5 +1,6 @@
 #include "sim/invariants.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -23,9 +24,6 @@
 namespace strikeline {
 namespace {
 
-// More packets than can be on their way: a client is at most this far behind.
-constexpr std::size_t kExpectedDigests = 4'096;
-
 constexpr std::size_t IndexOf(Product channel) {
   return channel == Product::kFuture ? 0 : 1;
 }
@@ -48,7 +46,6 @@ Invariants::Invariants(const ExchangeConfig& config, BookOracle* oracle,
     : oracle_(oracle),
       comparison_interval_(comparison_interval),
       throttle_window_(config.throttle_window) {
-  for (std::vector<Expected>& ring : expected_) ring.resize(kExpectedDigests);
   accepted_.reserve(config.participants.size());
   for (const ParticipantConfig& participant : config.participants)
     accepted_.emplace_back(participant.message_limit);
@@ -60,7 +57,7 @@ void Invariants::OnRecord(const Record& record) {
       OnRequest(record.time, BodyOf<RequestHandled>(record));
       break;
     case RecordType::kMatch:
-      matched_qty_ += BodyOf<MatchMade>(record).qty;
+      unpublished_.push_back(BodyOf<MatchMade>(record));
       break;
     case RecordType::kEpochStarted:
       for (FixedQueue<TimeNs>& times : accepted_) times.clear();
@@ -88,47 +85,81 @@ void Invariants::OnRequest(TimeNs now, const RequestHandled& request) {
   times.push_back(now);
 }
 
-void Invariants::OnIncrementalPacket(Product channel,
+void Invariants::OnIncrementalPacket(TimeNs now, Product channel,
                                      std::span<const std::byte> packet,
                                      const Exchange& exchange) {
-  ForEachMessage(packet, [this]<class Message>(const Message& message) {
-    if constexpr (std::is_same_v<Message, OrderExecute>)
-      executed_qty_ += message.qty;
+  ForEachMessage(packet, [&]<class Message>(const Message& message) {
+    if constexpr (std::is_same_v<Message, OrderExecute>) OnTrade(now, message);
   });
   const auto header = Load<PacketHeader>(packet);
   if ((header.flags & kLastPacket) == 0) return;
-  expected_[IndexOf(channel)][header.seq % kExpectedDigests] = {
-      .epoch = header.epoch,
-      .seq = header.seq,
-      .digest = exchange.book(channel).Digest()};
+  channels_[IndexOf(channel)].expected.push_back(
+      {.packet = {.epoch = header.epoch, .seq = header.seq},
+       .digest = exchange.book(channel).Digest()});
+}
+
+void Invariants::OnTrade(TimeNs now, const OrderExecute& trade) {
+  const MatchMade match =
+      unpublished_.empty() ? MatchMade{} : unpublished_.front();
+  if (match.trade_id != trade.trade_id || match.price != trade.price ||
+      match.qty != trade.qty || match.instrument != trade.instrument) {
+    Fail("trades", now,
+         "trade " + std::to_string(trade.trade_id) +
+             " of the feed is not the next one in the exchange's records");
+  }
+  if (!unpublished_.empty()) unpublished_.pop_front();
+}
+
+void Invariants::OnDelivery(Product channel, const PacketHeader& header) {
+  PacketId& newest = channels_[IndexOf(channel)].newest;
+  // The number of a snapshot packet counts something else.
+  const bool counts = header.kind != PacketKind::kSnapshot;
+  newest = std::max(
+      newest, PacketId{.epoch = header.epoch, .seq = counts ? header.seq : 0});
 }
 
 void Invariants::OnClientBook(TimeNs now, Product channel,
                               const SimClient::Belief& belief) {
-  Expected& expected =
-      expected_[IndexOf(channel)][belief.last_packet % kExpectedDigests];
-  if (expected.checked || expected.seq != belief.last_packet ||
-      expected.epoch != belief.epoch) {
-    return;
+  Channel& c = channels_[IndexOf(channel)];
+  const auto describe = [channel](const PacketId& packet) {
+    return "packet " + std::to_string(packet.seq) + " of epoch " +
+           std::to_string(packet.epoch) + " of channel " +
+           std::to_string(static_cast<int>(channel));
+  };
+  if (belief.last_packet < c.newest) {
+    Fail("client_sync", now,
+         "the client calls its book complete after " +
+             describe(belief.last_packet) + ", but has heard of " +
+             describe(c.newest));
   }
-  expected.checked = true;
+  while (!c.expected.empty() && c.expected.front().packet < belief.last_packet)
+    c.expected.pop_front();
+  if (c.expected.empty() || c.expected.front().packet != belief.last_packet)
+    return;
   ++digests_checked_;
-  if (belief.book->Digest() == expected.digest) return;
-  Fail("client_book", now,
-       "the client's book of channel " +
-           std::to_string(static_cast<int>(channel)) +
-           " differs from the exchange's after packet " +
-           std::to_string(belief.last_packet) + " of epoch " +
-           std::to_string(belief.epoch));
+  if (belief.book->Digest() != c.expected.front().digest) {
+    Fail("client_book", now,
+         "the client's book differs from the exchange's after " +
+             describe(belief.last_packet));
+  }
+  c.expected.pop_front();
+}
+
+void Invariants::OnRecoveryTime(TimeNs now, const SimClient& client) {
+  for (const Product channel : {Product::kFuture, Product::kOptions}) {
+    if (!client.BeliefAbout(channel)) {
+      Fail("recovery", now,
+           "the client has no complete book of channel " +
+               std::to_string(static_cast<int>(channel)));
+    }
+  }
 }
 
 void Invariants::OnExchangeIdle(TimeNs now, const Exchange& exchange) {
-  // That buyers and sellers traded the same needs no check, because one
-  // record stands for both.
-  if (matched_qty_ != executed_qty_) {
-    Fail("volume", now,
-         "the exchange matched " + std::to_string(matched_qty_) +
-             " contracts, but the feed shows " + std::to_string(executed_qty_));
+  if (!unpublished_.empty()) {
+    Fail("trades", now,
+         "trade " + std::to_string(unpublished_.front().trade_id) +
+             " is not on the feed");
   }
   if (requests_ - compared_at_ >= comparison_interval_)
     CompareBooks(now, exchange);

@@ -92,9 +92,9 @@ std::optional<SimClient::Belief> FeedListener::BeliefAbout(
     Product channel) const {
   const FeedHandler& handler = feed(channel);
   if (handler.state() != FeedState::kInSync) return std::nullopt;
-  return Belief{.epoch = handler.epoch(),
-                .last_packet = handler.next_seq() - 1,
-                .book = &handler.book()};
+  return Belief{
+      .last_packet = {.epoch = handler.epoch(), .seq = handler.next_seq() - 1},
+      .book = &handler.book()};
 }
 
 }  // namespace strikeline

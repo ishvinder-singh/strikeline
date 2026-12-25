@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,6 +16,7 @@
 #include "exchange/exchange.h"
 #include "exchange/exchange_config.h"
 #include "journal/records.h"
+#include "protocol/feed_messages.h"
 #include "sim/sim_client.h"
 #include "world/exchange_observer.h"
 
@@ -23,7 +25,11 @@ namespace strikeline {
 struct Violation {
   // exchange_book: equals the book of a second exchange
   // client_book:   equals the exchange's after the same packet
-  // volume:        the feed shows what the exchange has matched
+  // client_sync:   a client that has heard of a later packet does not call its
+  //                book complete
+  // recovery:      the client's books are complete some time after the last
+  //                fault
+  // trades:        the feed shows the trades that the exchange has recorded
   // message_limit: nobody sends more than allowed in any window
   std::string invariant;
   TimeNs time = 0;
@@ -48,12 +54,17 @@ class Invariants {
 
   void OnRecord(const Record& record);
   // A packet of line A, with the exchange's books as they are then.
-  void OnIncrementalPacket(Product channel, std::span<const std::byte> packet,
+  void OnIncrementalPacket(TimeNs now, Product channel,
+                           std::span<const std::byte> packet,
                            const Exchange& exchange);
   // The exchange has finished a piece of work.
   void OnExchangeIdle(TimeNs now, const Exchange& exchange);
+  // The client receives a packet, and then believes in a book.
+  void OnDelivery(Product channel, const PacketHeader& header);
   void OnClientBook(TimeNs now, Product channel,
                     const SimClient::Belief& belief);
+  // The client has had time to recover from all faults.
+  void OnRecoveryTime(TimeNs now, const SimClient& client);
   void OnEnd(TimeNs now, const Exchange& exchange);
 
   [[nodiscard]] const std::optional<Violation>& violation() const {
@@ -65,15 +76,18 @@ class Invariants {
   }
 
  private:
-  // The digest of the exchange's book after a packet.
+  // The digest of the exchange's book after the last packet of a transaction.
   struct Expected {
-    std::uint16_t epoch = 0;
-    std::uint64_t seq = 0;
+    PacketId packet;
     std::uint64_t digest = 0;
-    bool checked = false;
+  };
+  struct Channel {
+    std::deque<Expected> expected;  // that the client has not reached yet
+    PacketId newest;                // of which the client has heard
   };
 
   void OnRequest(TimeNs now, const RequestHandled& request);
+  void OnTrade(TimeNs now, const OrderExecute& trade);
   void CompareBooks(TimeNs now, const Exchange& exchange);
   void Fail(std::string invariant, TimeNs now, std::string what);
 
@@ -82,11 +96,10 @@ class Invariants {
   TimeNs throttle_window_;
   std::optional<Violation> violation_;
 
-  std::array<std::vector<Expected>, 2> expected_;  // packet n in slot n % size
+  std::array<Channel, 2> channels_;
   std::uint64_t digests_checked_ = 0;
 
-  std::int64_t matched_qty_ = 0;   // according to the exchange's records
-  std::int64_t executed_qty_ = 0;  // according to the feed
+  std::deque<MatchMade> unpublished_;  // recorded, but not on the feed yet
   std::uint64_t requests_ = 0;
   std::uint64_t compared_at_ = 0;
   // Times of the accepted requests, at most as many as the limit allows, for

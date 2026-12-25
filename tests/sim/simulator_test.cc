@@ -139,6 +139,16 @@ TEST(Sim, HeartbeatShowsALostMoveAndASnapshotRepairsIt) {
   EXPECT_EQ(client.feed(Product::kFuture).next_seq(), 4u);
 }
 
+TEST(Sim, FaultsCanHitTheFirstPacket) {
+  SimInput input = ExampleInput("", "");
+  input.config.world.duration = kMillisecond / 2;
+  ASSERT_EQ(ReadFaults("0us, F2, ab, 1", input.faults), "");
+  FeedListener client(input.config);
+  Simulator simulator(input, client);
+  simulator.Run();
+  EXPECT_EQ(client.feed(Product::kFuture).state(), FeedState::kWaiting);
+}
+
 // A small market in which much happens.
 SimInput BusyInput(std::uint64_t seed, const char* profile) {
   SimInput input;
@@ -171,11 +181,9 @@ struct Finished {
   std::unique_ptr<Simulator> simulator;
 };
 
-Finished RunBusy(const SimInput& input, BookOracle* oracle = nullptr,
-                 std::uint64_t comparison_interval = 1'000) {
+Finished RunBusy(const SimInput& input, BookOracle* oracle = nullptr) {
   auto client = std::make_unique<QuotingClient>(input.config);
-  auto simulator =
-      std::make_unique<Simulator>(input, *client, oracle, comparison_interval);
+  auto simulator = std::make_unique<Simulator>(input, *client, oracle);
   simulator->Run();
   return {std::move(client), std::move(simulator)};
 }
@@ -190,7 +198,7 @@ TEST(Sim, SameSeedSameJournal) {
             HashJournal(first.simulator->journal()));
   // The same on every platform. It changes with every change of the behaviour
   // or of the journal's format.
-  EXPECT_EQ(HashJournal(first.simulator->journal()), 1024526681376609908u);
+  EXPECT_EQ(HashJournal(first.simulator->journal()), 14263210698328246062u);
 }
 
 TEST(Journal, ContainsFullConfig) {
@@ -216,6 +224,14 @@ TEST(Journal, ContainsFullConfig) {
                             again.config.world.duration);
   EXPECT_EQ(HashJournal(RunBusy(again).simulator->journal()),
             HashJournal(run.simulator->journal()));
+}
+
+TEST(Journal, NamesScriptedMovesAndTrades) {
+  const SimInput input =
+      ExampleInput("50300us, 499025\n", "50320us, sniper, 3, sell, 1\n");
+  EXPECT_THAT(DescribeInput(input),
+              HasSubstr("# move: 50300000ns, 499025\n"
+                        "# trade: 50320000ns, sniper, 3, sell, 1\n"));
 }
 
 // What has happened over many runs, so that no check passes because nothing
@@ -274,7 +290,7 @@ void RunSeeds(const char* profile, std::uint64_t seeds, Coverage& coverage) {
   ForEachSeed(seeds, [&](std::uint64_t seed) {
     const SimInput input = BusyInput(seed, profile);
     ReferenceOracle oracle(MakeExchangeConfig(input.config.world));
-    const Finished run = RunBusy(input, &oracle, 50);
+    const Finished run = RunBusy(input, &oracle);
     const auto& violation = run.simulator->violation();
     EXPECT_FALSE(violation) << violation->invariant << " at " << violation->time
                             << ": " << violation->what;
@@ -470,6 +486,30 @@ TEST(Sim, EachEndLearnsThatTheOtherHasClosed) {
   EXPECT_EQ(other.log()[3], "140010000 connected");
 }
 
+// A client without books never recovers. It gets 3 s, and some more for the
+// delays, after everything that a fault can do.
+TEST(Sim, DemandsRecoveryAfterTheLastFault) {
+  const auto violated = [](TimeNs duration, const char* faults) {
+    SimInput input = ConnectionInput(faults);
+    input.config.world.duration = duration;
+    ScriptedClient client({});
+    Simulator simulator(input, client);
+    simulator.Run();
+    return simulator.violation().value_or(Violation{}).invariant;
+  };
+  // Of line B, and two snapshot intervals.
+  constexpr TimeNs kDelays = 12 * kMicrosecond + 100 * kMillisecond;
+  EXPECT_EQ(violated(3 * kSecond + kDelays, ""), "recovery");
+  EXPECT_EQ(violated(3 * kSecond + kDelays - 1, ""), "");
+  // 300 ms, 200 heartbeats of 1 ms, and 20 snapshots of 50 ms.
+  EXPECT_EQ(violated(4 * kSecond, "700ms, F6, ab, 300ms\n"), "");
+  EXPECT_EQ(violated(4 * kSecond, "500ms, F6, ab, 300ms\n"), "recovery");
+  EXPECT_EQ(violated(4 * kSecond, "750ms, F3, ab, 200\n"), "");
+  EXPECT_EQ(violated(4 * kSecond, "650ms, F3, ab, 200\n"), "recovery");
+  EXPECT_EQ(violated(5 * kSecond, "950ms, F7, -, 20\n"), "");
+  EXPECT_EQ(violated(5 * kSecond, "850ms, F7, -, 20\n"), "recovery");
+}
+
 // Believes that a packet with a higher number is the next one.
 class NaiveClient final : public SimClient {
  public:
@@ -497,7 +537,8 @@ class NaiveClient final : public SimClient {
   [[nodiscard]] std::optional<Belief> BeliefAbout(
       Product channel) const override {
     if (channel != Product::kFuture) return std::nullopt;
-    return Belief{.epoch = 1, .last_packet = last_seq_, .book = &book_};
+    return Belief{.last_packet = {.epoch = 1, .seq = last_seq_},
+                  .book = &book_};
   }
 
  private:
@@ -515,8 +556,8 @@ class NaiveClient final : public SimClient {
 
 TEST(Sim, ShrinksAPlantedBug) {
   SimInput input = BusyInput(1, "calm");
-  // Line A is dead when line B loses a packet. Each alone does no harm, and
-  // the others are noise.
+  // Line A is dead when line B loses a packet, and the next heartbeat shows it.
+  // Each alone does no harm, and the others are noise.
   ASSERT_EQ(ReadFaults("100ms, F7, -, 5\n200ms, F1, a, 1\n300ms, F5, a, 400ms\n"
                        "350ms, F4, b, 2\n400ms, F8, -, 20ms\n500ms, F1, b, 1\n"
                        "900ms, F3, b, 50\n950ms, F7, -, 20\n",
@@ -529,7 +570,7 @@ TEST(Sim, ShrinksAPlantedBug) {
     Simulator simulator(run, client);
     simulator.Run();
     return simulator.violation() &&
-           simulator.violation()->invariant == "client_book";
+           simulator.violation()->invariant == "client_sync";
   };
   ASSERT_TRUE(fails(input.faults));
   const std::vector<Fault> left = ShrinkFaults(input.faults, fails);

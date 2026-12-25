@@ -1,6 +1,7 @@
 #include "tests/reference/reference_oracle.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <span>
 #include <string>
@@ -17,6 +18,16 @@
 #include "world/world_config.h"
 
 namespace strikeline {
+namespace {
+
+std::string DescribeOrder(OrderId id, InstrumentId instrument,
+                          std::int32_t price, Qty qty) {
+  return "order " + std::to_string(id) + " (" + std::to_string(qty) +
+         " of instrument " + std::to_string(instrument) + " at " +
+         std::to_string(price) + ")";
+}
+
+}  // namespace
 
 void ReferenceOracle::OnFutureMove(TimeNs now, Price value) {
   exchange_.MoveFuture(now, value.units());
@@ -96,9 +107,11 @@ std::string ReferenceOracle::Compare(const Exchange& exchange) {
       if (order.id != other.id || order.instrument != other.instrument ||
           order.side != other.side || order.price.units() != other.price ||
           order.qty != other.qty) {
-        difference = "order " + std::to_string(order.id) +
-                     " stands where the reference exchange has order " +
-                     std::to_string(other.id);
+        difference =
+            DescribeOrder(order.id, order.instrument, order.price.units(),
+                          order.qty) +
+            " stands where the reference exchange has " +
+            DescribeOrder(other.id, other.instrument, other.price, other.qty);
       }
     });
     if (difference.empty() && next < expected.size()) {

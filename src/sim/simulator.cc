@@ -24,6 +24,7 @@
 #include "sim/network.h"
 #include "sim/sim_client.h"
 #include "sim/sim_config.h"
+#include "world/script.h"
 #include "world/world.h"
 #include "world/world_config.h"
 
@@ -32,6 +33,20 @@ namespace {
 
 // The client connects again after this time.
 constexpr TimeNs kReconnectDelay = 100 * kMillisecond;
+// Requests between two comparisons with the second exchange.
+constexpr std::uint64_t kComparisonInterval = 50;
+
+// The latest time at which a fault can still lose something.
+TimeNs EndOf(const Fault& fault, const WorldConfig& world) {
+  TimeNs packet_interval = 0;
+  if (fault.type == FaultType::kLostSnapshots) {
+    packet_interval = std::max(world.snapshot_interval_future,
+                               world.snapshot_interval_options);
+  } else if (fault.type != FaultType::kCut) {
+    packet_interval = world.heartbeat_interval;
+  }
+  return fault.start + fault.duration + fault.count * packet_interval;
+}
 
 }  // namespace
 
@@ -42,11 +57,19 @@ std::string DescribeInput(const SimInput& input) {
   std::string text = config.Write();
   for (const Fault& fault : input.faults)
     text += "# fault: " + Describe(fault) + "\n";
+  if (input.script.moves) {
+    for (const ScriptedMove& move : *input.script.moves)
+      text += "# move: " + Describe(move) + "\n";
+  }
+  if (input.script.trades) {
+    for (const ScriptedTrade& trade : *input.script.trades)
+      text += "# trade: " + Describe(trade) + "\n";
+  }
   return text;
 }
 
 Simulator::Simulator(const SimInput& input, SimClient& client,
-                     BookOracle* oracle, std::uint64_t comparison_interval)
+                     BookOracle* oracle)
     : input_(input),
       client_(client),
       oracle_(oracle),
@@ -54,7 +77,7 @@ Simulator::Simulator(const SimInput& input, SimClient& client,
                static_cast<std::uint64_t>(input.config.world.seed),
                input.commit, DescribeInput(input)),
       invariants_(MakeExchangeConfig(input.config.world), oracle,
-                  comparison_interval),
+                  kComparisonInterval),
       network_(input.config),
       world_(input.config.world, input.script, now_, oracle) {
   for (std::size_t i = 0; i < input_.faults.size(); ++i) {
@@ -62,11 +85,12 @@ Simulator::Simulator(const SimInput& input, SimClient& client,
           .type = EventType::kFault,
           .fault = i});
   }
+  // After the faults, so that these can hit the first packets.
+  Push({.type = EventType::kStart});
   if (client_.wants_connection()) Push({.type = EventType::kConnect});
 }
 
 void Simulator::Run() {
-  world_.Start(now_, *this);
   while (!violation()) {
     const TimeNs event = events_.empty() ? kNever : events_.top().time;
     const NextWork next = current_work_ == Work::kNone
@@ -99,7 +123,25 @@ void Simulator::Run() {
     }
   }
   if (!violation()) now_ = input_.config.world.duration;
+  if (HadTimeToRecover()) invariants_.OnRecoveryTime(now_, client_);
   invariants_.OnEnd(now_, world_.exchange());
+}
+
+bool Simulator::HadTimeToRecover() const {
+  const SimConfig& config = input_.config;
+  const TimeNs snapshots_future = config.world.snapshot_interval_future;
+  const TimeNs snapshots_options = config.world.snapshot_interval_options;
+  // Without snapshots, a gap may never close.
+  if (snapshots_future == 0 || snapshots_options == 0) return false;
+  // Hardly any random delay is 20 times as long as their mean.
+  const TimeNs needed = 3 * kSecond +
+                        2 * std::max(snapshots_future, snapshots_options) +
+                        std::max(config.delay_line_a, config.delay_line_b) +
+                        20 * config.delay_jitter;
+  TimeNs last_end = 0;
+  for (const Fault& fault : input_.faults)
+    last_end = std::max(last_end, EndOf(fault, config.world));
+  return last_end + needed <= now_;
 }
 
 // Events
@@ -125,12 +167,17 @@ void Simulator::OnEvent(const Event& event) {
     case EventType::kFault:
       OnFault(input_.faults[event.fault]);
       break;
+    case EventType::kStart:
+      world_.Start(now_, *this);
+      break;
     case EventType::kConnect:
       Connect();
       break;
     case EventType::kPacket:
       client_.OnFeedPacket(now_, event.channel, event.stream,
                            buffers_[event.buffer], *this);
+      invariants_.OnDelivery(event.channel,
+                             Load<PacketHeader>(buffers_[event.buffer]));
       free_buffers_.push_back(event.buffer);
       CheckClientBook(event.channel);
       break;
@@ -320,7 +367,7 @@ void Simulator::SendPacket(Product channel, FeedStream stream,
                            std::span<const std::byte> packet) {
   const auto kind = Load<PacketHeader>(packet).kind;
   if (kind == PacketKind::kIncremental && stream == FeedStream::kLineA)
-    invariants_.OnIncrementalPacket(channel, packet, world_.exchange());
+    invariants_.OnIncrementalPacket(now_, channel, packet, world_.exchange());
   const Network::Delivery delivery =
       network_.SendPacket(now_, channel, stream, kind);
   for (int i = 0; i < delivery.copies; ++i) {

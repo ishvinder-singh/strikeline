@@ -1,6 +1,7 @@
 #ifndef STRIKELINE_SIM_SIM_CLIENT_H_
 #define STRIKELINE_SIM_SIM_CLIENT_H_
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -28,6 +29,14 @@ class ClientSink {
   virtual void Journal(const Record& record) = 0;
 };
 
+// Names a packet of one channel that changes its book. Later ones are greater.
+struct PacketId {
+  std::uint16_t epoch = 0;
+  std::uint64_t seq = 0;
+
+  auto operator<=>(const PacketId&) const = default;
+};
+
 // The other side of the network: it receives the feed, and may have a
 // connection to the exchange.
 class SimClient {
@@ -43,7 +52,7 @@ class SimClient {
   virtual void OnTimer(TimeNs now, ClientSink& sink) = 0;
   [[nodiscard]] virtual TimeNs NextTimer() const = 0;
 
-  // Without a connection, the functions after this one are never called.
+  // Only a client that returns true gets the calls about the connection.
   [[nodiscard]] virtual bool wants_connection() const { return false; }
   virtual void OnConnected(TimeNs /*now*/, ClientSink& /*sink*/) {}
   virtual void OnOrderBytes(TimeNs /*now*/, std::span<const std::byte> /*b*/,
@@ -52,8 +61,7 @@ class SimClient {
 
   // A book that the client believes to be complete.
   struct Belief {
-    std::uint16_t epoch = 0;
-    std::uint64_t last_packet = 0;
+    PacketId last_packet;
     const OrderBook* book = nullptr;
   };
   [[nodiscard]] virtual std::optional<Belief> BeliefAbout(

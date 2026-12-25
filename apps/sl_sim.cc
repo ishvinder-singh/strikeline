@@ -183,15 +183,17 @@ void PrintShorterList(const SimInput& input, const std::string& violated) {
 
 // Returns whether every invariant held.
 bool RunOnce(const SimInput& input, bool shrink, bool summary) {
+  // First, so that a crash names its seed too.
+  std::cout << "seed " << input.config.world.seed << ": " << std::flush;
   const Run run(input);
   const auto& violation = run.simulator().violation();
   const std::span<const std::byte> bytes = run.simulator().journal();
   const auto journal = JournalReader::Open(bytes);
   if (!journal) throw std::logic_error("the journal of the run is damaged");
-  std::cout << "seed " << input.config.world.seed << ": "
-            << (violation ? "FAILED" : "good") << ", " << input.faults.size()
-            << " faults, " << journal->size() << " records, hash "
-            << HashJournal(bytes) << "\n";
+  std::cout << (violation ? "FAILED" : "good") << ", " << input.faults.size()
+            << " faults, " << journal->size() << " records, "
+            << run.simulator().invariants().digests_checked()
+            << " client books checked, hash " << HashJournal(bytes) << "\n";
   if (summary) PrintSummary(*journal);
   if (const std::string& path = input.config.journal; !path.empty()) {
     std::ofstream file(path, std::ios::binary);

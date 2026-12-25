@@ -74,39 +74,102 @@ TEST_F(InvariantsTest, ANewEpochStartsANewWindow) {
   EXPECT_EQ(Name(invariants_), "none");
 }
 
-TEST_F(InvariantsTest, ComparesTheVolumeOfMatchesAndFeed) {
-  invariants_.OnRecord(MakeRecord(5, Actor::kExchange, MatchMade{.qty = 3}));
-  invariants_.OnIncrementalPacket(
-      Product::kOptions,
-      MakePacket({.seq = 1, .epoch = 1, .channel = Product::kOptions},
-                 OrderExecute{.instrument = 1, .qty = 3}),
-      market_.exchange());
-  invariants_.OnExchangeIdle(5, market_.exchange());
-  EXPECT_EQ(Name(invariants_), "none");
-  invariants_.OnRecord(MakeRecord(6, Actor::kExchange, MatchMade{.qty = 1}));
-  invariants_.OnExchangeIdle(6, market_.exchange());
-  EXPECT_EQ(Name(invariants_), "volume");
+TEST_F(InvariantsTest, ComparesTheTradesOfRecordsAndFeed) {
+  const MatchMade match{
+      .trade_id = 7, .price = Price(10), .qty = 3, .instrument = 1};
+  const OrderExecute good{
+      .instrument = 1, .trade_id = 7, .price = Price(10), .qty = 3};
+  // The violation if the exchange records a match and publishes `trades`.
+  const auto violated = [&](const auto&... trades) {
+    Invariants invariants(Config(), nullptr, 1);
+    invariants.OnRecord(MakeRecord(5, Actor::kExchange, match));
+    invariants.OnIncrementalPacket(
+        5, Product::kOptions,
+        MakePacket({.seq = 1, .epoch = 1, .channel = Product::kOptions},
+                   trades...),
+        market_.exchange());
+    invariants.OnExchangeIdle(5, market_.exchange());
+    return Name(invariants);
+  };
+  EXPECT_EQ(violated(good), "none");
+  EXPECT_EQ(violated(), "trades");
+  EXPECT_EQ(violated(good, good), "trades");
+  OrderExecute other = good;
+  other.trade_id = 8;
+  EXPECT_EQ(violated(other), "trades");
+  other = good;
+  other.price = Price(20);
+  EXPECT_EQ(violated(other), "trades");
+  other = good;
+  other.qty = 2;
+  EXPECT_EQ(violated(other), "trades");
+  other = good;
+  other.instrument = 2;
+  EXPECT_EQ(violated(other), "trades");
 }
 
 TEST_F(InvariantsTest, ComparesTheBookOfAClient) {
   const OrderBook book(kFutureId, 1, 16);
   market_.MoveFuture(1'025);
-  invariants_.OnIncrementalPacket(Product::kFuture,
+  invariants_.OnIncrementalPacket(5, Product::kFuture,
                                   MakePacket({.seq = 1,
                                               .epoch = 1,
                                               .channel = Product::kFuture,
                                               .flags = kLastPacket}),
                                   market_.exchange());
-  // Packet 1 of another epoch, and a packet that ends no transaction.
-  invariants_.OnClientBook(9, Product::kFuture,
-                           {.epoch = 2, .last_packet = 1, .book = &book});
-  invariants_.OnClientBook(9, Product::kFuture,
-                           {.epoch = 1, .last_packet = 2, .book = &book});
+  // Before the first packet there is nothing to compare.
+  invariants_.OnClientBook(
+      9, Product::kFuture,
+      {.last_packet = {.epoch = 1, .seq = 0}, .book = &book});
   EXPECT_EQ(Name(invariants_), "none");
   EXPECT_EQ(invariants_.digests_checked(), 0u);
-  invariants_.OnClientBook(9, Product::kFuture,
-                           {.epoch = 1, .last_packet = 1, .book = &book});
+  invariants_.OnClientBook(
+      9, Product::kFuture,
+      {.last_packet = {.epoch = 1, .seq = 1}, .book = &book});
   EXPECT_EQ(Name(invariants_), "client_book");
+}
+
+TEST_F(InvariantsTest, ChecksEveryBookOfAClientThatIsFarBehind) {
+  constexpr std::uint64_t kPackets = 10'000;
+  const PacketHeader header{
+      .epoch = 1, .channel = Product::kFuture, .flags = kLastPacket};
+  const OrderBook empty(kFutureId, 1, 16);
+  for (std::uint64_t seq = 1; seq <= kPackets; ++seq) {
+    PacketHeader next = header;
+    next.seq = seq;
+    invariants_.OnIncrementalPacket(5, Product::kFuture, MakePacket(next),
+                                    market_.exchange());
+  }
+  for (std::uint64_t seq = 1; seq <= kPackets; ++seq) {
+    invariants_.OnClientBook(
+        9, Product::kFuture,
+        {.last_packet = {.epoch = 1, .seq = seq}, .book = &empty});
+  }
+  EXPECT_EQ(Name(invariants_), "none");
+  EXPECT_EQ(invariants_.digests_checked(), kPackets);
+}
+
+TEST_F(InvariantsTest, AClientMustNotIgnoreWhatItHasHeard) {
+  const OrderBook book(kFutureId, 1, 16);
+  const auto believe = [&](std::uint16_t epoch, std::uint64_t seq) {
+    invariants_.OnClientBook(
+        9, Product::kFuture,
+        {.last_packet = {.epoch = epoch, .seq = seq}, .book = &book});
+  };
+  invariants_.OnDelivery(
+      Product::kFuture, {.seq = 5, .epoch = 1, .kind = PacketKind::kHeartbeat});
+  // Late packets, and the number of a snapshot packet.
+  invariants_.OnDelivery(Product::kFuture, {.seq = 3, .epoch = 1});
+  invariants_.OnDelivery(
+      Product::kFuture, {.seq = 80, .epoch = 1, .kind = PacketKind::kSnapshot});
+  invariants_.OnDelivery(Product::kOptions, {.seq = 70, .epoch = 1});
+  believe(1, 5);
+  EXPECT_EQ(Name(invariants_), "none");
+  invariants_.OnDelivery(Product::kFuture, {.seq = 1, .epoch = 2});
+  believe(2, 1);
+  EXPECT_EQ(Name(invariants_), "none");
+  believe(1, 90);
+  EXPECT_EQ(Name(invariants_), "client_sync");
 }
 
 TEST_F(InvariantsTest, ComparesTheBookOfTheOracle) {

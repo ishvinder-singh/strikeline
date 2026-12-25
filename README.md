@@ -34,19 +34,22 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 build/release/apps/sl_sim scenarios/base.ini --set sim.profile=hostile --set world.duration=20s --seeds 1-100 --shrink
 ```
 
-This runs 100 markets of 20 s. In each one up to ten things go wrong: packets are lost, repeated or late, a line goes
-dead, or the exchange restarts. During each run the simulator checks four rules:
+This runs 100 markets of 20 s, each with one to ten faults: packets are lost, repeated or late, lines go dead, or the
+exchange restarts. The simulator checks that
 
-- After each transaction, a feed handler that calls itself in sync has the same order book as the exchange.
-- The exchange has the same book as the second, simpler exchange.
-- The feed shows the volume that was traded.
-- No participant gets more messages accepted than the limit allows.
+- after each transaction, a feed handler that calls itself in sync has the same order book as the exchange;
+- a feed handler that has heard of a later packet does not call itself in sync;
+- the feed handlers are in sync again some time after the last fault;
+- the exchange has the same book as the second, simpler exchange, after every 50 requests and at the end;
+- the feed shows the trades that the exchange has recorded;
+- no participant gets more messages accepted than its limit allows. So far only the simulator's own tests put this one
+  under pressure: they have a client that quotes. Without a market maker, the fast traders in `sl_sim` have no targets.
 
 If a run breaks a rule, `--shrink` leaves out faults for as long as the rule still breaks, and prints those that are
-needed. As a trial, I made the feed handler treat a later packet as the next one. Two of eight runs failed, and one of
-them shrank from ten faults to a single packet that was 501 ns late.
+needed. As a trial, I made the feed handler treat a later packet as the next one. 8 of the first 20 runs failed, and one
+of them shrank from ten faults to a single packet that was 501 ns late.
 
-`--set sim.journal=FILE` writes everything that happened to a file, which `analysis/journal.py` reads.
+`--set sim.journal=FILE` writes a record of each run's events to a file, which `python3 analysis/journal.py FILE` prints.
 
 ## Linux
 

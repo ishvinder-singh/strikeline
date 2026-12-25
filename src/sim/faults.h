@@ -28,8 +28,8 @@ enum class FaultType : std::uint8_t {
 };
 
 // Something that goes wrong in a run. Losses, copies and delays hit each
-// channel, beginning with its next packet that changes the book. That way every
-// one of them matters, and none is spent on a heartbeat.
+// channel, beginning with its next packet that changes the book, because the
+// loss of one heartbeat shows nothing.
 struct Fault {
   TimeNs start = 0;
   FaultType type = FaultType::kLostPacket;
