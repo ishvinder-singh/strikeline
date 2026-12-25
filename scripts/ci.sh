@@ -9,7 +9,8 @@ cmake -S "$source" -B "$build" --preset "$preset" -DCMAKE_CXX_COMPILER="$compile
 cmake --build "$build"
 if [ "$preset" = fuzz ]; then
   mkdir -p "$build/corpus"
-  "$build/fuzz/fuzz_config" -max_total_time="${FUZZ_SECONDS:-60}" -print_final_stats=1 "$build/corpus"
+  "$build/fuzz/fuzz_config" -max_total_time="${FUZZ_SECONDS:-60}" -print_final_stats=1 \
+    -dict="$source/fuzz/config.dict" "$build/corpus" "$source/fuzz/seeds/config"
 else
   ctest --test-dir "$build" --output-on-failure
 fi

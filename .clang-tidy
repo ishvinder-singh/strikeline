@@ -36,7 +36,7 @@ Checks: >
   -readability-math-missing-parentheses,
   -readability-uppercase-literal-suffix
 WarningsAsErrors: '*'
-HeaderFilterRegex: 'strikeline.*/src/'
+HeaderFilterRegex: '/(src|tests)/'
 CheckOptions:
   # Google naming. Existing projects: set these to the project's convention or drop the check.
   - { key: readability-identifier-naming.NamespaceCase,            value: lower_case }
@@ -63,6 +63,7 @@ CheckOptions:
   - { key: readability-identifier-naming.StaticConstantCase,       value: CamelCase }
   - { key: readability-identifier-naming.StaticConstantPrefix,     value: k }
   - { key: readability-identifier-naming.MacroDefinitionCase,      value: UPPER_CASE }
+  - { key: readability-identifier-naming.MacroDefinitionIgnoredRegexp, value: '^STRIKELINE_[A-Z0-9_]+_H_$' }
   - { key: readability-identifier-naming.FunctionIgnoredRegexp,    value: '^(LLVMFuzzerTestOneInput|main)$' }
   # Google allows STL-compatible names, one-word accessors (count()) and set_ mutators.
   - { key: readability-identifier-naming.MethodIgnoredRegexp,      value: '^([a-z][a-z0-9]*|set_[a-z0-9_]+|push_back|emplace_back|pop_back|push_front|pop_front|shrink_to_fit|max_size)$' }

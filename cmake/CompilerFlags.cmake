@@ -16,6 +16,10 @@ target_compile_options(sl_flags INTERFACE
 
 if(SL_SANITIZE STREQUAL "address")
   set(sl_sanitizer -fsanitize=address,undefined -fno-sanitize-recover=all)
+  # AddressSanitizer accepts a read past the end of a span or string_view if the program owns that memory.
+  # With these, the standard library checks every index.
+  target_compile_definitions(sl_flags INTERFACE
+    _GLIBCXX_ASSERTIONS _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
 elseif(SL_SANITIZE STREQUAL "thread")
   set(sl_sanitizer -fsanitize=thread)
 elseif(NOT SL_SANITIZE STREQUAL "")

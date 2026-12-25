@@ -1,0 +1,8 @@
+[a]
+i = 5
+t = 20us
+r = 1.5e3
+[b]
+l = 1, 2.5
+s = some text
+c = y

@@ -14,6 +14,7 @@ namespace strikeline {
 template <typename Check>
 void ForEachSeed(std::uint64_t count, Check check) {
   std::uint64_t first = 1;
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): nothing changes the environment.
   if (const char* fixed = std::getenv("SL_SEED"); fixed != nullptr) {
     first = std::strtoull(fixed, nullptr, 10);
     count = first;
