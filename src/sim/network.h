@@ -28,6 +28,8 @@ class Network {
   };
   Delivery SendPacket(TimeNs now, Product channel, FeedStream stream,
                       PacketKind kind);
+  // When a fault last lost a packet, or made one arrive late or again.
+  [[nodiscard]] TimeNs last_harm() const { return last_harm_; }
 
   // Return the time of arrival.
   TimeNs SendToExchange(TimeNs now) { return to_exchange_.Arrival(now); }
@@ -63,6 +65,7 @@ class Network {
 
   std::array<Link, kChannels * kFeedStreamCount> streams_;
   std::array<Loss, kChannels * kFeedStreamCount> losses_;
+  TimeNs last_harm_ = 0;
   Link to_exchange_;
   Link to_client_;
 };

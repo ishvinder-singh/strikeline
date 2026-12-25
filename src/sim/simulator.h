@@ -168,6 +168,7 @@ class Simulator final : private ExchangeSink, private ClientSink {
   ConnectionId connection_ = 0;            // the client's latest
   std::optional<ConnectionId> logged_on_;  // as the exchange sees it
   std::size_t cut_after_ = 0;              // so many bytes, or 0: no cut
+  TimeNs last_restart_ = 0;                // of the exchange
 };
 
 }  // namespace strikeline

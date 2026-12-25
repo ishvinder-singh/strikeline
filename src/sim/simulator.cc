@@ -36,18 +36,6 @@ constexpr TimeNs kReconnectDelay = 100 * kMillisecond;
 // Requests between two comparisons with the second exchange.
 constexpr std::uint64_t kComparisonInterval = 50;
 
-// The latest time at which a fault can still lose something.
-TimeNs EndOf(const Fault& fault, const WorldConfig& world) {
-  TimeNs packet_interval = 0;
-  if (fault.type == FaultType::kLostSnapshots) {
-    packet_interval = std::max(world.snapshot_interval_future,
-                               world.snapshot_interval_options);
-  } else if (fault.type != FaultType::kCut) {
-    packet_interval = world.heartbeat_interval;
-  }
-  return fault.start + fault.duration + fault.count * packet_interval;
-}
-
 }  // namespace
 
 std::string DescribeInput(const SimInput& input) {
@@ -138,10 +126,7 @@ bool Simulator::HadTimeToRecover() const {
                         2 * std::max(snapshots_future, snapshots_options) +
                         std::max(config.delay_line_a, config.delay_line_b) +
                         20 * config.delay_jitter;
-  TimeNs last_end = 0;
-  for (const Fault& fault : input_.faults)
-    last_end = std::max(last_end, EndOf(fault, config.world));
-  return last_end + needed <= now_;
+  return std::max(network_.last_harm(), last_restart_) + needed <= now_;
 }
 
 // Events
@@ -200,6 +185,7 @@ void Simulator::OnFault(const Fault& fault) {
     cut_after_ = static_cast<std::size_t>(fault.count);
   } else if (fault.type == FaultType::kRestart) {
     arrivals_.push_back({.time = now_, .type = EventType::kRestart});
+    last_restart_ = now_;
   } else if (fault.type == FaultType::kSnapshot) {
     world_.exchange().SendSnapshot(now_, Product::kFuture, *this);
   } else {

@@ -90,14 +90,18 @@ Network::Delivery Network::SendPacket(TimeNs now, Product channel,
   Loss& loss = losses_[IndexOf(channel, stream)];
   if (kind == PacketKind::kIncremental) {
     loss.lost += std::exchange(loss.next_lost, 0);
-    delivery.copies += static_cast<int>(std::exchange(loss.next_copies, 0));
-    delivery.time += std::exchange(loss.next_delay, 0);
+    if (loss.next_copies > 0 || loss.next_delay > 0) {
+      delivery.copies += static_cast<int>(std::exchange(loss.next_copies, 0));
+      delivery.time += std::exchange(loss.next_delay, 0);
+      last_harm_ = std::max(last_harm_, delivery.time);
+    }
   }
   if (now < loss.dead_until) delivery.copies = 0;
   if (loss.lost > 0) {
     --loss.lost;
     delivery.copies = 0;
   }
+  if (delivery.copies == 0) last_harm_ = std::max(last_harm_, now);
   return delivery;
 }
 

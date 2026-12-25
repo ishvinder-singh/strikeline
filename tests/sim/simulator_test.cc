@@ -487,11 +487,13 @@ TEST(Sim, EachEndLearnsThatTheOtherHasClosed) {
 }
 
 // A client without books never recovers. It gets 3 s, and some more for the
-// delays, after everything that a fault can do.
-TEST(Sim, DemandsRecoveryAfterTheLastFault) {
-  const auto violated = [](TimeNs duration, const char* faults) {
-    SimInput input = ConnectionInput(faults);
+// delays, after the last harm.
+TEST(Sim, DemandsRecoveryAfterTheLastHarm) {
+  const auto violated = [](TimeNs duration, const char* faults,
+                           const char* moves = "") {
+    SimInput input = ExampleInput(moves, "");
     input.config.world.duration = duration;
+    SL_CHECK(ReadFaults(faults, input.faults).empty());
     ScriptedClient client({});
     Simulator simulator(input, client);
     simulator.Run();
@@ -501,13 +503,32 @@ TEST(Sim, DemandsRecoveryAfterTheLastFault) {
   constexpr TimeNs kDelays = 12 * kMicrosecond + 100 * kMillisecond;
   EXPECT_EQ(violated(3 * kSecond + kDelays, ""), "recovery");
   EXPECT_EQ(violated(3 * kSecond + kDelays - 1, ""), "");
-  // 300 ms, 200 heartbeats of 1 ms, and 20 snapshots of 50 ms.
-  EXPECT_EQ(violated(4 * kSecond, "700ms, F6, ab, 300ms\n"), "");
-  EXPECT_EQ(violated(4 * kSecond, "500ms, F6, ab, 300ms\n"), "recovery");
-  EXPECT_EQ(violated(4 * kSecond, "750ms, F3, ab, 200\n"), "");
-  EXPECT_EQ(violated(4 * kSecond, "650ms, F3, ab, 200\n"), "recovery");
-  EXPECT_EQ(violated(5 * kSecond, "950ms, F7, -, 20\n"), "");
-  EXPECT_EQ(violated(5 * kSecond, "850ms, F7, -, 20\n"), "recovery");
+  // The exchange restarts 0.9 s and 0.8 s after the start.
+  EXPECT_EQ(violated(4 * kSecond, "900ms, F12, -, -"), "");
+  EXPECT_EQ(violated(4 * kSecond, "800ms, F12, -, -"), "recovery");
+  // Both lines are dead for 300 ms.
+  EXPECT_EQ(violated(4 * kSecond, "700ms, F6, ab, 300ms"), "");
+  EXPECT_EQ(violated(4 * kSecond, "500ms, F6, ab, 300ms"), "recovery");
+  // The loss waits for a move, or never happens.
+  EXPECT_EQ(violated(4 * kSecond, "100ms, F1, a, 1", "950ms, 499025"), "");
+  EXPECT_EQ(violated(4 * kSecond, "100ms, F1, a, 1", "850ms, 499025"),
+            "recovery");
+  EXPECT_EQ(violated(4 * kSecond, "950ms, F1, a, 1"), "recovery");
+}
+
+// A loss waits for a packet that changes the book. In a quiet market that can
+// be long after the fault's start, and the time to recover begins there.
+TEST(Sim, AllowsTimeToRecoverFromALateLoss) {
+  SimInput input = ExampleInput("9s, 499025\n", "");
+  input.config.world.duration = 10 * kSecond;
+  input.config.world.snapshot_interval_future = 2 * kSecond;
+  input.config.world.snapshot_interval_options = 2 * kSecond;
+  ASSERT_EQ(ReadFaults("1s, F2, ab, 1", input.faults), "");
+  FeedListener client(input.config);
+  Simulator simulator(input, client);
+  simulator.Run();
+  EXPECT_EQ(client.feed(Product::kFuture).state(), FeedState::kGap);
+  EXPECT_EQ(simulator.violation().value_or(Violation{}).what, "");
 }
 
 // Believes that a packet with a higher number is the next one.

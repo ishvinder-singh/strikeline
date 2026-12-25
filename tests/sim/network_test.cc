@@ -83,6 +83,33 @@ TEST(Network, DelaysOrRepeatsOnePacket) {
   EXPECT_EQ(network.SendPacket(200, kFuture, kLineB, kIncremental).copies, 1);
 }
 
+TEST(Network, KnowsWhenAFaultLastDidHarm) {
+  Network network(WithoutJitter());
+  const auto send = [&](TimeNs now, FeedStream stream, PacketKind kind) {
+    network.SendPacket(now, kFuture, stream, kind);
+    return network.last_harm();
+  };
+  network.Begin({.type = FaultType::kLostPacket, .line_a = true, .count = 1});
+  EXPECT_EQ(send(100, kLineA, kHeartbeat), 0);
+  EXPECT_EQ(send(200, kLineB, kIncremental), 0);
+  EXPECT_EQ(send(300, kLineA, kIncremental), 300);
+  EXPECT_EQ(send(400, kLineA, kIncremental), 300);
+  network.Begin({.start = 500,
+                 .type = FaultType::kDeadLine,
+                 .line_b = true,
+                 .duration = 100});
+  EXPECT_EQ(send(599, kLineB, kHeartbeat), 599);
+  EXPECT_EQ(send(600, kLineB, kHeartbeat), 599);
+  // Until the packet arrives: 10 us and the delay.
+  network.Begin(
+      {.type = FaultType::kRepeatOrDelay, .line_a = true, .duration = 5'000});
+  EXPECT_EQ(send(700, kLineA, kIncremental), 15'700);
+  EXPECT_EQ(send(800, kLineA, kIncremental), 15'700);
+  network.Begin(
+      {.type = FaultType::kRepeatOrDelay, .line_a = true, .count = 1});
+  EXPECT_EQ(send(20'000, kLineA, kIncremental), 30'000);
+}
+
 TEST(Network, DeadLinesLoseEverythingButSnapshots) {
   Network network(WithoutJitter());
   network.Begin({.start = 100,
