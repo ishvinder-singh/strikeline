@@ -148,6 +148,17 @@ constexpr std::array kHedgeSent = {
     SL_FIELD(HedgeSent, zero),      SL_FIELD(HedgeSent, zero2),
     SL_FIELD(HedgeSent, zero3)};
 constexpr std::array kKillSwitch = {SL_FIELD(KillSwitch, reason)};
+constexpr std::array kPacketTiming = {SL_FIELD(PacketTiming, seq),
+                                      SL_FIELD(PacketTiming, due),
+                                      SL_FIELD(PacketTiming, sending)};
+constexpr std::array kReactionTiming = {
+    SL_FIELD(ReactionTiming, packet),       SL_FIELD(ReactionTiming, priced),
+    SL_FIELD(ReactionTiming, first_sent),   SL_FIELD(ReactionTiming, last_sent),
+    SL_FIELD(ReactionTiming, last_request), SL_FIELD(ReactionTiming, messages),
+    SL_FIELD(ReactionTiming, zero)};
+constexpr std::array kLosses = {
+    SL_FIELD(Losses, records), SL_FIELD(Losses, wire_log_entries),
+    SL_FIELD(Losses, packets_dropped), SL_FIELD(Losses, packets_not_sent)};
 #undef SL_FIELD
 
 template <class Body>
@@ -181,7 +192,10 @@ constexpr std::array kLayouts = {
     LayoutOf<MakerStateChange>("MakerStateChange", kMakerStateChange),
     LayoutOf<PriceBlocked>("PriceBlocked", kPriceBlocked),
     LayoutOf<HedgeSent>("HedgeSent", kHedgeSent),
-    LayoutOf<KillSwitch>("KillSwitch", kKillSwitch)};
+    LayoutOf<KillSwitch>("KillSwitch", kKillSwitch),
+    LayoutOf<PacketTiming>("PacketTiming", kPacketTiming),
+    LayoutOf<ReactionTiming>("ReactionTiming", kReactionTiming),
+    LayoutOf<Losses>("Losses", kLosses)};
 
 // Whether the fields cover the record from its first byte to its last: none is
 // missing here, and the compiler has added no padding.
@@ -218,6 +232,8 @@ std::string FormatValue(char format, std::span<const std::byte> bytes) {
       return Format<std::int32_t>(bytes);
     case 'I':
       return Format<std::uint32_t>(bytes);
+    case 'q':
+      return Format<std::int64_t>(bytes);
     case 'Q':
       return Format<std::uint64_t>(bytes);
     case 'd':

@@ -29,6 +29,9 @@
     "35": {"name": "MakerStateChange", "fields": [["state", "I", 0]]},
     "36": {"name": "PriceBlocked", "fields": [["value", "d", 0], ["price", "i", 8], ["instrument", "H", 12], ["side", "B", 14]]},
     "37": {"name": "HedgeSent", "fields": [["net_delta", "d", 0], ["price", "i", 8], ["qty", "i", 12], ["side", "B", 16]]},
-    "38": {"name": "KillSwitch", "fields": [["reason", "I", 0]]}
+    "38": {"name": "KillSwitch", "fields": [["reason", "I", 0]]},
+    "40": {"name": "PacketTiming", "fields": [["seq", "Q", 0], ["due", "q", 8], ["sending", "q", 16]]},
+    "41": {"name": "ReactionTiming", "fields": [["packet", "Q", 0], ["priced", "I", 8], ["first_sent", "I", 12], ["last_sent", "I", 16], ["last_request", "I", 20], ["messages", "I", 24]]},
+    "42": {"name": "Losses", "fields": [["records", "Q", 0], ["wire_log_entries", "Q", 8], ["packets_dropped", "Q", 16], ["packets_not_sent", "Q", 24]]}
   }
 }

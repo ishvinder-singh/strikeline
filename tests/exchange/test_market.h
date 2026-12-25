@@ -83,6 +83,8 @@ class TestMarket final : public ExchangeSink {
                    const std::vector<QuoteEntry>& entries);
 
   void Restart();
+  // Epoch 2 begins, after an exchange in another process. Call it first.
+  void Resume(ParticipantId participant, Exchange::KeptState kept);
   void SendSnapshot(Product channel);
 
   // Resting orders like "1 bid 100x5 #7": instrument, side, price, quantity,

@@ -1,0 +1,199 @@
+#include "live/verifier.h"
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "apps/scenario.h"
+#include "base/time.h"
+#include "base/types.h"
+#include "journal/journal.h"
+#include "journal/records.h"
+#include "protocol/order_messages.h"
+#include "sim/faults.h"
+#include "sim/sim_config.h"
+#include "sim/simulator.h"
+#include "tests/live/logging_client.h"
+#include "world/world_config.h"
+
+namespace strikeline {
+namespace {
+
+using ::testing::Contains;
+using ::testing::IsEmpty;
+using ::testing::StartsWith;
+
+// Its journal holds the records of both programs, so it serves as that of
+// either.
+struct RecordedRun {
+  SimConfig config;
+  std::vector<std::byte> log;
+  std::vector<Record> records;
+};
+
+// With lost packets.
+RecordedRun Simulate() {
+  SimInput input = ReadScenario(SL_SOURCE_DIR "/scenarios/stress.ini", {});
+  input.config.world.duration = 5 * kSecond;
+  input.faults = DrawFaults("lossy", 4, input.config.world.duration);
+  LoggingClient client(input.config);
+  Simulator simulator(input, client);
+  simulator.Run();
+  EXPECT_FALSE(simulator.violation());
+  EXPECT_EQ(client.logs().size(), 1u);
+  RecordedRun run{
+      .config = input.config, .log = client.logs().front(), .records = {}};
+  const auto journal = JournalReader::Open(simulator.journal());
+  if (!journal) return run;
+  for (std::size_t i = 0; i < journal->size(); ++i)
+    run.records.push_back((*journal)[i]);
+  return run;
+}
+
+// `change` gets each record and returns whether it stays.
+Verifier Verify(const RecordedRun& run,
+                const std::function<bool(Record&)>& change) {
+  std::vector<std::byte> bytes =
+      MakeFileStart(JournalHeader::kMagic, Program::kSim, 0, "", "");
+  for (Record record : run.records) {
+    if (!change(record)) continue;
+    const auto more = std::as_bytes(std::span(&record, 1));
+    bytes.insert(bytes.end(), more.begin(), more.end());
+  }
+  Verifier verifier(run.config.world, run.config.maker.max_position);
+  if (const auto journal = JournalReader::Open(bytes)) {
+    verifier.AddWorldJournal(*journal);
+    verifier.AddMakerJournal(*journal);
+  }
+  verifier.AddWireLog(run.log);
+  verifier.Finish();
+  return verifier;
+}
+
+// Like MakeRecord, but keeps the number.
+template <class Body>
+void Replace(Record& record, const Body& body) {
+  const std::uint32_t number = record.number;
+  record = MakeRecord(record.time, record.actor, body);
+  record.number = number;
+}
+
+// Changes the 20th record for which `change` returns true.
+template <class Body>
+std::vector<std::string> ErrorsAfter(const RecordedRun& run,
+                                     const std::function<bool(Body&)>& change) {
+  int seen = 0;
+  return Verify(run,
+                [&](Record& record) {
+                  if (record.type != Body::kType) return true;
+                  Body body = BodyOf<Body>(record);
+                  if (change(body) && ++seen == 20) Replace(record, body);
+                  return true;
+                })
+      .errors();
+}
+
+TEST(Verifier, FindsNothingInAGoodRun) {
+  const Verifier verifier = Verify(Simulate(), [](Record&) { return true; });
+  EXPECT_THAT(verifier.errors(), IsEmpty());
+  const Verifier::Counts& counts = verifier.counts();
+  EXPECT_GT(counts.trades, 20);
+  EXPECT_GT(counts.hedges, 20);
+  EXPECT_GT(counts.mass_quotes, 20);
+  EXPECT_GT(counts.audits, 20);
+  EXPECT_GT(counts.packets, 1'000);
+  EXPECT_EQ(counts.logons, 1);
+  EXPECT_EQ(counts.epochs, 1);
+}
+
+TEST(Verifier, NoticesEveryKindOfError) {
+  const RecordedRun run = Simulate();
+  // A record is missing.
+  int records = 0;
+  EXPECT_THAT(Verify(run, [&](Record&) { return ++records != 500; }).errors(),
+              Contains(StartsWith("complete")));
+
+  EXPECT_THAT(ErrorsAfter<Audit>(run,
+                                 [](Audit& audit) {
+                                   ++audit.digest;
+                                   return true;
+                                 }),
+              Contains(StartsWith("audits")));
+  EXPECT_THAT(ErrorsAfter<ResponseReceived>(
+                  run,
+                  [](ResponseReceived& response) {
+                    ++response.position;
+                    return MessageType{response.message_type} ==
+                           MessageType::kFill;
+                  }),
+              Contains(StartsWith("fills")));
+  EXPECT_THAT(ErrorsAfter<MatchMade>(run,
+                                     [](MatchMade& match) {
+                                       match.qty += 1'000;
+                                       return match.instrument != kFutureId &&
+                                              match.resting_participant ==
+                                                  kMaker;
+                                     }),
+              Contains(StartsWith("max_position")));
+  EXPECT_THAT(ErrorsAfter<QuoteSent>(run,
+                                     [](QuoteSent& quote) {
+                                       quote.ask_price = quote.bid_price;
+                                       return quote.bid_qty > 0 &&
+                                              quote.ask_qty > 0;
+                                     }),
+              Contains(StartsWith("message")));
+  EXPECT_THAT(ErrorsAfter<RequestHandled>(
+                  run,
+                  [](RequestHandled& request) {
+                    request.reject_reason =
+                        static_cast<std::uint8_t>(RejectReason::kBadPrice);
+                    return request.participant == kMaker;
+                  }),
+              Contains(StartsWith("message")));
+  EXPECT_THAT(
+      ErrorsAfter<RequestHandled>(
+          run,
+          [](RequestHandled& request) {
+            const bool is_quote =
+                request.participant == kMaker && request.reject_reason == 0 &&
+                MessageType{request.message_type} == MessageType::kMassQuote;
+            request.message_type =
+                static_cast<std::uint8_t>(MessageType::kDeleteAllQuotes);
+            return is_quote;
+          }),
+      Contains(StartsWith("delete_all")));
+  EXPECT_THAT(ErrorsAfter<MatchMade>(run,
+                                     [](MatchMade& match) {
+                                       match.price =
+                                           Price(match.price.units() + 50);
+                                       return match.instrument == kFutureId;
+                                     }),
+              Contains(StartsWith("trades")));
+  EXPECT_THAT(Verify(run,
+                     [](Record& record) {
+                       if (record.type != RecordType::kMakerStateChange)
+                         return true;
+                       Replace(record, KillSwitch{.reason = 2});
+                       return true;
+                     })
+                  .errors(),
+              Contains(StartsWith("kill_switch")));
+  // Everything happens at once.
+  EXPECT_THAT(Verify(run,
+                     [](Record& record) {
+                       record.time = kSecond;
+                       return true;
+                     })
+                  .errors(),
+              Contains(StartsWith("limit")));
+}
+
+}  // namespace
+}  // namespace strikeline

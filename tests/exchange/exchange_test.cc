@@ -668,6 +668,29 @@ TEST(Exchange, RestartKeepsFillLog) {
               ElementsAre(testing::Field(&MessageHeader::seq, 7)));
 }
 
+TEST(Exchange, ResumesInAnotherProcess) {
+  TestMarket first;
+  ConnectionId anna = first.LogOn(kAnna);
+  first.SendQuotes(anna, {BidOnly(1, 100, 5)});
+  first.EnterOrder(kSniper, Sell(0, 1, 100, 2, kIoc));
+  const std::vector<std::string> received = first.Take(anna);
+
+  TestMarket second;
+  second.Resume(kAnna, first.exchange().kept(kAnna));
+  EXPECT_THAT(second.Book(kOptions), IsEmpty());
+  anna = second.LogOn(kAnna);
+  const std::vector<std::string> resent = second.Take(anna);
+  ASSERT_THAT(resent, SizeIs(2));
+  EXPECT_THAT(resent[0], testing::HasSubstr("epoch=2"));
+  EXPECT_THAT(resent[0], testing::HasSubstr("session_id=2 resent_fills=1"));
+  EXPECT_EQ(resent[1], received.back());
+  // IDs do not come twice.
+  second.SendQuotes(anna, {BidOnly(1, 100, 5)});
+  second.EnterOrder(kSniper, Sell(0, 1, 100, 2, kIoc));
+  EXPECT_THAT(second.Take(anna).back(),
+              testing::HasSubstr("trade_id=1099511627777 "));
+}
+
 TEST(Exchange, FutureAlwaysHasBothSides) {
   TestMarket market;
   const ConnectionId anna = market.LogOn(kAnna);

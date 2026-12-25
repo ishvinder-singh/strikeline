@@ -8,6 +8,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "base/check.h"
 #include "base/time.h"
@@ -33,7 +34,7 @@ Exchange::Participant::Participant(const ParticipantConfig& configuration,
                                    const ExchangeConfig& exchange)
     : config(configuration),
       window(configuration.message_limit, exchange.throttle_window) {
-  if (config.may_log_on) fills.reserve(exchange.max_fills);
+  if (config.may_log_on) kept.fills.reserve(exchange.max_fills);
 }
 
 Exchange::Exchange(const ExchangeConfig& config, TimeNs now)
@@ -58,11 +59,28 @@ Exchange::Exchange(const ExchangeConfig& config, TimeNs now)
   // One order can trade with every resting order.
   records_.reserve(2 * config.max_resting_orders + 2 * kMaxQuoteEntries +
                    kMaxConnections);
+  StartEpoch(now);
+}
+
+void Exchange::StartEpoch(TimeNs now) {
   records_.push_back(
       MakeRecord(now, Actor::kExchange, EpochStarted{.epoch = epoch_}));
   matching_.Restart(epoch_);
   future_feed_.Restart(now, epoch_);
   options_feed_.Restart(now, epoch_);
+}
+
+void Exchange::Resume(TimeNs now, std::uint16_t epoch,
+                      ParticipantId participant, KeptState kept) {
+  SL_CHECK(kept.fills.size() <= config_.max_fills);
+  epoch_ = epoch;
+  records_.clear();
+  // Appending a fill must not allocate memory.
+  kept.fills.reserve(config_.max_fills);
+  Participant& p = participants_.at(participant);
+  p.kept = std::move(kept);
+  ResetProtectionCount(p);
+  StartEpoch(now);
 }
 
 // Connections
@@ -168,22 +186,23 @@ void Exchange::LogOn(TimeNs now, ConnectionId connection,
   participant.connection = connection;
   c.participant = logon.participant;
   const auto first_missed = std::upper_bound(
-      participant.fills.begin(), participant.fills.end(), logon.last_fill_seq,
-      [](std::uint32_t seq, const Fill& fill) {
+      participant.kept.fills.begin(), participant.kept.fills.end(),
+      logon.last_fill_seq, [](std::uint32_t seq, const Fill& fill) {
         return seq < fill.header.seq;
       });
-  const std::span<const Fill> missed(first_missed, participant.fills.end());
+  const std::span<const Fill> missed(first_missed,
+                                     participant.kept.fills.end());
   c.output.Start(
-      LogonAck{
-          .header = HeaderFor<LogonAck>(++participant.last_seq, ToWire(now)),
-          .throttle_window_ns = ToWire(config_.throttle_window),
-          .throttle_limit = participant.config.message_limit,
-          .reject_limit = config_.reject_limit,
-          .epoch = epoch_,
-          .max_quote_entries = config_.max_quote_entries,
-          .session_id = ++participant.session_id,
-          .resent_fills = static_cast<std::uint32_t>(missed.size()),
-          .window_used = participant.window.Used(now)},
+      LogonAck{.header = HeaderFor<LogonAck>(++participant.kept.last_seq,
+                                             ToWire(now)),
+               .throttle_window_ns = ToWire(config_.throttle_window),
+               .throttle_limit = participant.config.message_limit,
+               .reject_limit = config_.reject_limit,
+               .epoch = epoch_,
+               .max_quote_entries = config_.max_quote_entries,
+               .session_id = ++participant.kept.session_id,
+               .resent_fills = static_cast<std::uint32_t>(missed.size()),
+               .window_used = participant.window.Used(now)},
       missed);
   c.last_received = c.last_sent = now;
   records_.push_back(MakeRecord(
@@ -273,8 +292,8 @@ void Exchange::OnMassQuote(TimeNs now, ParticipantId participant,
   const bool any_new = matching_.next_order_id() != first_id;
   const std::size_t length = MassQuoteAckLength(count);
   const MassQuoteAck ack{
-      .header = HeaderFor<MassQuoteAck>(++participants_[participant].last_seq,
-                                        ToWire(now), length),
+      .header = HeaderFor<MassQuoteAck>(
+          ++participants_[participant].kept.last_seq, ToWire(now), length),
       .first_order_id = any_new ? first_id : 0,
       .request_seq = request.header.seq,
       .entry_count = request.entry_count};
@@ -430,9 +449,9 @@ void Exchange::ReportFill(TimeNs now, const Trade& trade,
   Participant& p = participants_[party.participant];
   if (!p.config.may_log_on) return;
   // Without its fill, a client could no longer find out its position.
-  SL_CHECK(p.fills.size() < config_.max_fills);
-  p.fills.push_back(
-      {.header = HeaderFor<Fill>(++p.last_seq, ToWire(now)),
+  SL_CHECK(p.kept.fills.size() < config_.max_fills);
+  p.kept.fills.push_back(
+      {.header = HeaderFor<Fill>(++p.kept.last_seq, ToWire(now)),
        .order_id = party.order_id,
        .client_order_id = party.client_order_id,
        .trade_id = trade.id,
@@ -442,8 +461,8 @@ void Exchange::ReportFill(TimeNs now, const Trade& trade,
        .instrument = trade.instrument,
        .side = party.side,
        .is_quote = party.is_quote ? std::uint8_t{1} : std::uint8_t{0}});
-  AddOutput(now, connections_[p.connection], AsBytes(p.fills.back()));
-  if (party.is_quote) CountForProtection(p, p.fills.back());
+  AddOutput(now, connections_[p.connection], AsBytes(p.kept.fills.back()));
+  if (party.is_quote) CountForProtection(p, p.kept.fills.back());
 }
 
 void Exchange::CountForProtection(Participant& participant, const Fill& fill) {
@@ -453,7 +472,7 @@ void Exchange::CountForProtection(Participant& participant, const Fill& fill) {
   // t + window.
   const std::uint64_t now = fill.header.send_time_ns;
   for (;; ++participant.first_counted) {
-    const Fill& oldest = participant.fills[participant.first_counted];
+    const Fill& oldest = participant.kept.fills[participant.first_counted];
     if (now - oldest.header.send_time_ns < participant.protection_window) break;
     if (oldest.is_quote != 0) participant.counted_qty -= oldest.qty;
   }
@@ -462,7 +481,7 @@ void Exchange::CountForProtection(Participant& participant, const Fill& fill) {
 }
 
 void Exchange::ResetProtectionCount(Participant& participant) {
-  participant.first_counted = participant.fills.size();
+  participant.first_counted = participant.kept.fills.size();
   participant.counted_qty = 0;
   participant.protection_due = false;
 }
@@ -471,7 +490,7 @@ template <class Message>
 void Exchange::Respond(TimeNs now, ParticipantId participant, Message message) {
   Participant& p = participants_[participant];
   if (p.connection == kNobody) return;
-  message.header = HeaderFor<Message>(++p.last_seq, ToWire(now));
+  message.header = HeaderFor<Message>(++p.kept.last_seq, ToWire(now));
   AddOutput(now, connections_[p.connection], AsBytes(message));
 }
 
@@ -598,17 +617,13 @@ void Exchange::Restart(TimeNs now, ExchangeSink& sink) {
         now, Actor::kExchange,
         ConnectionChange{.participant = connections_[i].participant}));
   }
-  records_.push_back(
-      MakeRecord(now, Actor::kExchange, EpochStarted{.epoch = epoch_}));
   for (Participant& p : participants_) {
     EndSession(p);
     p.window.Clear();
     p.last_client_order_id = 0;
   }
   deferred_.clear();
-  matching_.Restart(epoch_);
-  future_feed_.Restart(now, epoch_);
-  options_feed_.Restart(now, epoch_);
+  StartEpoch(now);
   Publish(now, sink);
 }
 

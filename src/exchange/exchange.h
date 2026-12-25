@@ -74,6 +74,20 @@ class Exchange {
   // and the numbers of the server's messages go on.
   void Restart(TimeNs now, ExchangeSink& sink);
 
+  // What a participant keeps for the next epoch.
+  struct KeptState {
+    std::uint32_t session_id = 0;
+    std::uint32_t last_seq = 0;  // of the server's messages
+    std::vector<Fill> fills;     // since the first epoch
+  };
+  [[nodiscard]] const KeptState& kept(ParticipantId participant) const {
+    return participants_[participant].kept;
+  }
+  // The next epoch begins in another process than the last one. Must be called
+  // before everything else, for one participant after the other.
+  void Resume(TimeNs now, std::uint16_t epoch, ParticipantId participant,
+              KeptState kept);
+
   [[nodiscard]] const OrderBook& book(Product product) const {
     return matching_.book(product);
   }
@@ -114,11 +128,9 @@ class Exchange {
     std::uint32_t rejects_in_a_row = 0;
     ClientOrderId last_client_order_id = 0;
     ConnectionId connection = kNobody;
-    std::uint32_t session_id = 0;
-    std::uint32_t last_seq = 0;  // of the server's messages
-    std::vector<Fill> fills;     // since the first epoch
+    KeptState kept;
 
-    // Protection counts the quote fills from fills[first_counted].
+    // Protection counts the quote fills from kept.fills[first_counted].
     std::uint64_t protection_window = 0;
     Qty protection_limit = 0;
     std::size_t first_counted = 0;
@@ -133,6 +145,8 @@ class Exchange {
     std::uint32_t request_seq = 0;
     NewOrder order;
   };
+
+  void StartEpoch(TimeNs now);
 
   // Requests
   void OnMessage(TimeNs now, ConnectionId connection,

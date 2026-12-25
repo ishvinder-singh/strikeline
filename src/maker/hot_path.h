@@ -100,6 +100,10 @@ class HotPath {
   [[nodiscard]] std::optional<KillReason> kill_reason() const {
     return kill_reason_;
   }
+  // After a kill switch: the exchange has confirmed that no quote is left.
+  [[nodiscard]] bool is_deleted_for_good() const {
+    return is_deleted_for_good_;
+  }
   [[nodiscard]] const FeedHandler& feed() const { return feed_; }
   [[nodiscard]] const OrderState& orders() const { return orders_; }
   [[nodiscard]] const MessageBudget& budget() const { return budget_; }

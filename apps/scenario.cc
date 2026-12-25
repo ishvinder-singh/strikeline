@@ -10,6 +10,7 @@
 
 #include "base/config.h"
 #include "base/text.h"
+#include "live/live_config.h"
 #include "sim/faults.h"
 #include "sim/sim_config.h"
 #include "sim/simulator.h"
@@ -18,24 +19,13 @@
 namespace strikeline {
 namespace {
 
-std::string ReadFile(const std::string& path) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) throw UserError("cannot read " + path);
-  return {std::istreambuf_iterator<char>(file), {}};
-}
-
 void Require(const std::string& place, const std::string& error) {
   if (!error.empty()) throw UserError(place + ": " + error);
 }
 
-}  // namespace
-
-SimInput ReadScenario(const std::string& path,
-                      const std::vector<std::string>& settings) {
-  SimInput input;
-  SimConfig& sim = input.config;
-  Config config;
-  AddSimKeys(config, sim);
+// Reads the file, then the settings, and at last what the file names.
+void Read(const std::string& path, const std::vector<std::string>& settings,
+          Config& config, SimInput& input) {
   Require(path, config.Read(ReadFile(path)));
   for (const std::string& setting : settings) {
     const std::size_t dot = setting.find('.');
@@ -44,7 +34,9 @@ SimInput ReadScenario(const std::string& path,
     Require("--set " + setting, config.Read("[" + setting.substr(0, dot) +
                                             "]\n" + setting.substr(dot + 1)));
   }
+  const SimConfig& sim = input.config;
   Require(path, CheckSimConfig(sim));
+
   const auto read = [](const std::string& file, auto parse) {
     if (!file.empty()) Require(file, parse(ReadFile(file)));
   };
@@ -55,6 +47,50 @@ SimInput ReadScenario(const std::string& path,
   });
   read(sim.faults_file,
        [&](const std::string& text) { return ReadFaults(text, input.faults); });
+}
+
+}  // namespace
+
+std::string ReadFile(const std::string& path) {
+  std::ifstream file(path, std::ios::binary);
+  if (!file) throw UserError("cannot read " + path);
+  return {std::istreambuf_iterator<char>(file), {}};
+}
+
+SimInput ReadScenario(const std::string& path,
+                      const std::vector<std::string>& settings) {
+  SimInput input;
+  Config config;
+  AddSimKeys(config, input.config);
+  Read(path, settings, config, input);
+  return input;
+}
+
+LiveInput ReadLiveScenario(const std::string& path,
+                           const std::vector<std::string>& settings) {
+  LiveInput input;
+  Config config;
+  AddSimKeys(config, input.scenario.config);
+  AddLiveKeys(config, input.live);
+  Read(path, settings, config, input.scenario);
+  Require(path, CheckLiveConfig(input.live));
+  return input;
+}
+
+std::string WriteConfig(LiveInput input) {
+  Config config;
+  AddSimKeys(config, input.scenario.config);
+  AddLiveKeys(config, input.live);
+  return config.Write();
+}
+
+LiveInput ReadConfig(std::string_view text) {
+  LiveInput input;
+  Config config;
+  AddSimKeys(config, input.scenario.config);
+  AddLiveKeys(config, input.live);
+  Require("configuration", config.Read(text));
+  Require("configuration", CheckSimConfig(input.scenario.config));
   return input;
 }
 

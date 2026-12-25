@@ -131,7 +131,21 @@ std::vector<Record> OneOfEach() {
                            .price = Price(499'100),
                            .qty = 27,
                            .side = Side::kAsk}),
-      MakeRecord(26, kHotPath, KillSwitch{.reason = 2})};
+      MakeRecord(26, kHotPath, KillSwitch{.reason = 2}),
+      MakeRecord(27, kExchange,
+                 PacketTiming{.seq = 90, .due = -5, .sending = 28}),
+      MakeRecord(28, kHotPath,
+                 ReactionTiming{.packet = 90,
+                                .priced = 700,
+                                .first_sent = 900,
+                                .last_sent = 1'100,
+                                .last_request = 41,
+                                .messages = 2}),
+      MakeRecord(29, kHotPath,
+                 Losses{.records = 1,
+                        .wire_log_entries = 2,
+                        .packets_dropped = 3,
+                        .packets_not_sent = 4})};
 }
 
 std::vector<std::byte> Write(const std::vector<Record>& records,

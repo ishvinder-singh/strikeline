@@ -36,6 +36,23 @@ struct JournalHeader {
 static_assert(sizeof(JournalHeader) == 64 &&
               std::has_unique_object_representations_v<JournalHeader>);
 
+// The header and the configuration, with which a file begins.
+[[nodiscard]] std::vector<std::byte> MakeFileStart(std::string_view magic,
+                                                   Program program,
+                                                   std::uint64_t seed,
+                                                   std::string_view commit,
+                                                   std::string_view config);
+
+// The same in a file, for as long as its bytes live. Nothing if the file does
+// not begin that way.
+struct FileStart {
+  JournalHeader header;
+  std::string_view config;
+  std::span<const std::byte> rest;
+};
+[[nodiscard]] std::optional<FileStart> ReadFileStart(
+    std::string_view magic, std::span<const std::byte> file);
+
 // Builds a journal in memory. The program writes it to a file.
 class JournalWriter {
  public:
@@ -60,19 +77,17 @@ class JournalReader {
   // record is good: its last record is left out.
   static std::optional<JournalReader> Open(std::span<const std::byte> file);
 
-  [[nodiscard]] const JournalHeader& header() const { return header_; }
-  [[nodiscard]] std::string_view config() const;
+  [[nodiscard]] const JournalHeader& header() const { return start_.header; }
+  [[nodiscard]] std::string_view config() const { return start_.config; }
   [[nodiscard]] std::size_t size() const {
-    return records_.size() / sizeof(Record);
+    return start_.rest.size() / sizeof(Record);
   }
   [[nodiscard]] Record operator[](std::size_t index) const;
 
  private:
-  JournalReader() = default;
+  explicit JournalReader(const FileStart& start) : start_(start) {}
 
-  JournalHeader header_;
-  std::span<const std::byte> config_;
-  std::span<const std::byte> records_;
+  FileStart start_;
 };
 
 // Of everything after the header, so that two runs can be compared although

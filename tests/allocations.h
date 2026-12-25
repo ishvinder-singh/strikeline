@@ -5,9 +5,11 @@
 
 namespace strikeline {
 
-// How often a program that links allocations.cc has asked for memory while
-// core_is_running, see sim/core_scope.h.
+// How often a program that links allocations.cc has asked for memory:
+// while core_is_running, see sim/core_scope.h
 extern constinit std::uint64_t core_allocations;
+// in this thread
+extern constinit thread_local std::uint64_t thread_allocations;
 
 }  // namespace strikeline
 

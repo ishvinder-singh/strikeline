@@ -160,6 +160,12 @@ void TestMarket::Restart() {
   journal_.ExpectQuotes(exchange_, config_);
 }
 
+void TestMarket::Resume(ParticipantId participant, Exchange::KeptState kept) {
+  exchange_.Resume(now_, 2, participant, std::move(kept));
+  future_feed_.OnRestart();
+  options_feed_.OnRestart();
+}
+
 void TestMarket::SendSnapshot(Product channel) {
   exchange_.SendSnapshot(now_, channel, *this);
   Check();

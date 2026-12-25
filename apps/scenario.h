@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "live/live_config.h"
 #include "sim/simulator.h"
 
 namespace strikeline {
@@ -23,6 +24,21 @@ class UserError : public std::runtime_error {
 // UserError.
 [[nodiscard]] SimInput ReadScenario(const std::string& path,
                                     const std::vector<std::string>& settings);
+
+// A scenario for the live programs also has the section [live].
+struct LiveInput {
+  SimInput scenario;
+  LiveConfig live;
+};
+[[nodiscard]] LiveInput ReadLiveScenario(
+    const std::string& path, const std::vector<std::string>& settings);
+// The whole configuration as text, for the start of a journal, and back. Throws
+// UserError.
+[[nodiscard]] std::string WriteConfig(LiveInput input);
+[[nodiscard]] LiveInput ReadConfig(std::string_view text);
+
+// Reads a whole file. Throws UserError.
+[[nodiscard]] std::string ReadFile(const std::string& path);
 
 // Reads a range like "1-100". Throws UserError.
 struct SeedRange {

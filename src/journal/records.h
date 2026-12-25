@@ -46,6 +46,10 @@ enum class RecordType : std::uint16_t {
   kPriceBlocked = 36,
   kHedgeSent = 37,
   kKillSwitch = 38,
+  // Only in journals of the live programs
+  kPacketTiming = 40,
+  kReactionTiming = 41,
+  kLosses = 42,
 };
 
 // NOLINTNEXTLINE(performance-enum-size)
@@ -300,6 +304,41 @@ struct HedgeSent {
 struct KillSwitch {
   static constexpr RecordType kType = RecordType::kKillSwitch;
   std::uint32_t reason = 0;  // see KillReason
+};
+
+// The live programs. The clock is that of the process, read when it happened.
+// The time of all other records is that of the event which caused them.
+
+// An incremental packet of the future's channel leaves on line A.
+struct PacketTiming {
+  static constexpr RecordType kType = RecordType::kPacketTiming;
+  std::uint64_t seq = 0;
+  TimeNs due = 0;      // when its cause should have happened
+  TimeNs sending = 0;  // just before the call that sends it
+};
+
+// The market maker has protected itself after a packet of the future's feed:
+// with a deletion of all quotes, or with the messages that replace quotes which
+// lose money. The record's time is that of the packet's arrival. The others
+// count from there, in nanoseconds.
+struct ReactionTiming {
+  static constexpr RecordType kType = RecordType::kReactionTiming;
+  std::uint64_t packet = 0;
+  std::uint32_t priced = 0;        // all options have new values
+  std::uint32_t first_sent = 0;    // the call for the first message returned
+  std::uint32_t last_sent = 0;     // the same for the last one
+  std::uint32_t last_request = 0;  // the number of that message
+  std::uint32_t messages = 0;
+  std::uint32_t zero = 0;
+};
+
+// The last record of a process that has ended in order.
+struct Losses {
+  static constexpr RecordType kType = RecordType::kLosses;
+  std::uint64_t records = 0;           // that found no room in a ring
+  std::uint64_t wire_log_entries = 0;  // the same
+  std::uint64_t packets_dropped = 0;   // by the kernel, for lack of room
+  std::uint64_t packets_not_sent = 0;  // that the kernel did not take
 };
 
 // Like "MatchMade".

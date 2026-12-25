@@ -10,6 +10,7 @@
 namespace strikeline {
 
 constinit std::uint64_t core_allocations = 0;
+constinit thread_local std::uint64_t thread_allocations = 0;
 
 namespace {
 
@@ -18,6 +19,7 @@ namespace {
 // NOLINTBEGIN(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
 
 void* Allocate(std::size_t size) noexcept {
+  ++thread_allocations;
   if (core_is_running) ++core_allocations;
   return std::malloc(size == 0 ? 1 : size);
 }
@@ -26,7 +28,7 @@ void* Allocate(std::size_t size) noexcept {
 }  // namespace strikeline
 
 // The other forms call these, except for types with a large alignment, which
-// nothing here has. AddressSanitizer has its own form with std::nothrow_t.
+// only the rings have. AddressSanitizer has its own form with std::nothrow_t.
 void* operator new(std::size_t size) {
   if (void* const memory = strikeline::Allocate(size)) return memory;
   throw std::bad_alloc();

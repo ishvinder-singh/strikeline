@@ -1,0 +1,190 @@
+#ifndef STRIKELINE_LIVE_LIVE_MAKER_H_
+#define STRIKELINE_LIVE_LIVE_MAKER_H_
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+#include "base/time.h"
+#include "journal/records.h"
+#include "live/clock.h"
+#include "live/live_config.h"
+#include "live/logged_hot_path.h"
+#include "live/reaction_timer.h"
+#include "live/recorder.h"
+#include "live/socket.h"
+#include "live/wire_log.h"
+#include "maker/hot_path.h"
+#include "maker/maker_config.h"
+#include "pricing/contracts.h"
+#include "pricing/vol_surface.h"
+#include "protocol/order_messages.h"
+#include "protocol/wire.h"
+
+namespace strikeline {
+
+// The market maker's hot path between real sockets. One thread does everything
+// and never waits. `Receiver` brings the feed of the future, see
+// KernelReceiver.
+template <class Receiver>
+class LiveMaker {
+ public:
+  LiveMaker(const MakerConfig& config, const ExchangeRules& rules,
+            const Contracts& contracts, const VolSurface& surface,
+            const LiveConfig& live, Receiver& receiver, const Clock& clock,
+            JournalRing& journal, WireLog& wire_log)
+      : clock_(clock),
+        journal_(journal),
+        receiver_(receiver),
+        connector_(MakeAddress(live.order_address,
+                               static_cast<std::uint16_t>(live.order_port))),
+        timer_(static_cast<std::uint32_t>(rules.max_quote_entries)),
+        hot_path_(config, rules, contracts, clock.Now(), wire_log),
+        surface_(surface) {}
+
+  // Trades until the kill switch acts, for a reason of its own or because
+  // `stop` has become true, and all quotes are deleted. Returns the reason.
+  KillReason Run(const std::atomic<bool>& stop);
+
+  // What the hot path does
+  void Send(std::span<const std::byte> message);
+  void CloseConnection() { must_close_ = true; }
+  void Journal(const Record& record) {
+    timer_.OnRecord(record,
+                    ReactionTimer::WantsTimeOf(record) ? clock_.Now() : 0);
+    journal_.Write(record);
+  }
+
+ private:
+  // For so many packets, the exchange's answers may have to wait.
+  static constexpr int kMaxPackets = 32;
+  static constexpr TimeNs kConnectInterval = 100 * kMillisecond;
+  static constexpr TimeNs kPatience = kSecond;
+
+  void ReceiveFeed();
+  void ReceiveOrderBytes();
+  void KeepConnected(TimeNs now);
+  // The hot path may not be called while it is running. So whatever happens to
+  // the connection meanwhile takes effect afterwards.
+  void FinishEvent(TimeNs now);
+
+  const Clock& clock_;
+  JournalRing& journal_;
+  Receiver& receiver_;
+  TcpConnector connector_;
+  TcpConnection connection_;
+  bool is_connecting_ = false;
+  bool must_close_ = false;
+  TimeNs next_attempt_ = 0;
+  ReactionTimer timer_;
+  std::array<std::byte, 4'096> buffer_{};
+  LoggedHotPath hot_path_;
+  VolSurface surface_;
+};
+
+// Implementation details below.
+
+template <class Receiver>
+KillReason LiveMaker<Receiver>::Run(const std::atomic<bool>& stop) {
+  const HotPath& hot_path = hot_path_.hot_path();
+  hot_path_.OnSurface(clock_.Now(), surface_, *this);
+  std::optional<TimeNs> deadline;
+  while (true) {
+    ReceiveFeed();
+    ReceiveOrderBytes();
+    const TimeNs now = clock_.Now();
+    if (hot_path.NextTimer() <= now) {
+      hot_path_.OnTimer(now, *this);
+      FinishEvent(now);
+    }
+    const std::optional<KillReason> reason = hot_path.kill_reason();
+    if (!reason) {
+      KeepConnected(now);
+      if (stop.load(std::memory_order_relaxed)) {
+        hot_path_.OnKill(now, *this);
+        FinishEvent(now);
+      }
+      continue;
+    }
+    if (!deadline) deadline = now + kPatience;
+    if (hot_path.is_deleted_for_good() || !connection_.is_open() ||
+        now >= *deadline) {
+      connection_.Close();
+      return *reason;
+    }
+  }
+}
+
+template <class Receiver>
+void LiveMaker<Receiver>::ReceiveFeed() {
+  for (int packets = 0; packets < kMaxPackets;) {
+    const int received = receiver_.Poll(
+        [this](FeedStream stream, std::span<const std::byte> packet) {
+          const TimeNs now = clock_.Now();
+          timer_.OnPacket(now);
+          hot_path_.OnFeedPacket(now, stream, packet, *this);
+          if (const auto timing = timer_.Finish())
+            journal_.Write(MakeRecord(now, Actor::kHotPath, *timing));
+          FinishEvent(now);
+        });
+    if (received == 0) return;
+    packets += received;
+  }
+}
+
+template <class Receiver>
+void LiveMaker<Receiver>::ReceiveOrderBytes() {
+  if (!connection_.is_open()) return;
+  const auto [status, bytes] = connection_.Receive(buffer_);
+  if (status == TcpConnection::Status::kNothing) return;
+  const TimeNs now = clock_.Now();
+  if (status == TcpConnection::Status::kBytes) {
+    hot_path_.OnOrderBytes(now, bytes, *this);
+  } else {
+    must_close_ = true;
+  }
+  FinishEvent(now);
+}
+
+template <class Receiver>
+void LiveMaker<Receiver>::KeepConnected(TimeNs now) {
+  if (connection_.is_open()) return;
+  if (!is_connecting_) {
+    if (now < next_attempt_) return;
+    next_attempt_ = now + kConnectInterval;
+    connector_.Start();
+    is_connecting_ = true;
+  }
+  const TcpConnector::Result result = connector_.Poll();
+  if (result == TcpConnector::Result::kWaiting) return;
+  is_connecting_ = false;
+  if (result == TcpConnector::Result::kFailed) return;
+  connection_ = connector_.Take();
+  hot_path_.OnConnected(now, *this);
+  FinishEvent(now);
+}
+
+template <class Receiver>
+void LiveMaker<Receiver>::FinishEvent(TimeNs now) {
+  while (must_close_) {
+    must_close_ = false;
+    connection_.Close();
+    hot_path_.OnDisconnected(now, *this);
+  }
+}
+
+template <class Receiver>
+void LiveMaker<Receiver>::Send(std::span<const std::byte> message) {
+  if (must_close_) return;
+  // Without the rest of a message, the exchange could not read the next one.
+  if (connection_.Send(message) != message.size()) must_close_ = true;
+  if (timer_.WantsTimeOfMessage())
+    timer_.OnSent(clock_.Now(), Load<MessageHeader>(message).seq);
+}
+
+}  // namespace strikeline
+
+#endif  // STRIKELINE_LIVE_LIVE_MAKER_H_

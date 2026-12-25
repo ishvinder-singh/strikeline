@@ -29,6 +29,23 @@ jobs:
       - run: docker build -q -t strikeline-dev .
       - run: docker run --rm -v "$PWD:/source:ro" strikeline-dev scripts/ci.sh ${{ matrix.compiler }} ${{ matrix.preset }}
 
+  # Both programs in network namespaces, and their threads under ThreadSanitizer.
+  live:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -q -t strikeline-dev .
+      - run: docker run --rm -v "$PWD:/source:ro" strikeline-dev scripts/ci.sh clang++-18 tsan
+      # For the packets that get lost.
+      - run: |
+          modules="sch_netem sch_prio cls_u32"
+          sudo modprobe -a $modules || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe -a $modules
+          }
+      - run: docker run --rm --privileged -v "$PWD:/source:ro" strikeline-dev tests/e2e/run.sh
+
   # One job for both compilers, because GitHub is often short of macOS machines.
   macos:
     runs-on: macos-latest

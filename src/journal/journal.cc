@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "base/check.h"
 #include "base/hash.h"
@@ -14,20 +15,47 @@
 
 namespace strikeline {
 
-JournalWriter::JournalWriter(Program program, std::uint64_t seed,
-                             std::string_view commit, std::string_view config)
-    : bytes_(sizeof(JournalHeader) + config.size()) {
+std::vector<std::byte> MakeFileStart(std::string_view magic, Program program,
+                                     std::uint64_t seed,
+                                     std::string_view commit,
+                                     std::string_view config) {
   JournalHeader header{
       .program = program,
       .config_length = static_cast<std::uint32_t>(config.size()),
       .seed = seed};
-  std::ranges::copy(JournalHeader::kMagic, header.magic.begin());
+  std::ranges::copy(magic, header.magic.begin());
   std::ranges::copy(commit.substr(0, header.commit.size()),
                     header.commit.begin());
-  std::memcpy(bytes_.data(), &header, sizeof(header));
+  std::vector<std::byte> bytes(sizeof(header) + config.size());
+  std::memcpy(bytes.data(), &header, sizeof(header));
   std::ranges::copy(std::as_bytes(std::span(config)),
-                    bytes_.begin() + sizeof(header));
+                    bytes.begin() + sizeof(header));
+  return bytes;
 }
+
+std::optional<FileStart> ReadFileStart(std::string_view magic,
+                                       std::span<const std::byte> file) {
+  FileStart start;
+  JournalHeader& header = start.header;
+  if (file.size() < sizeof(header)) return std::nullopt;
+  std::memcpy(&header, file.data(), sizeof(header));
+  const auto rest = file.subspan(sizeof(header));
+  if (!std::ranges::equal(header.magic, magic) ||
+      header.version != JournalHeader::kVersion ||
+      header.config_length > rest.size()) {
+    return std::nullopt;
+  }
+  // The one cast that the standard allows: any object may be read as chars.
+  start.config = {reinterpret_cast<const char*>(rest.data()),
+                  header.config_length};
+  start.rest = rest.subspan(header.config_length);
+  return start;
+}
+
+JournalWriter::JournalWriter(Program program, std::uint64_t seed,
+                             std::string_view commit, std::string_view config)
+    : bytes_(MakeFileStart(JournalHeader::kMagic, program, seed, commit,
+                           config)) {}
 
 void JournalWriter::Append(Record record) {
   const auto actor = static_cast<std::size_t>(record.actor) - 1;
@@ -39,30 +67,15 @@ void JournalWriter::Append(Record record) {
 
 std::optional<JournalReader> JournalReader::Open(
     std::span<const std::byte> file) {
-  JournalReader reader;
-  JournalHeader& header = reader.header_;
-  if (file.size() < sizeof(header)) return std::nullopt;
-  std::memcpy(&header, file.data(), sizeof(header));
-  const auto rest = file.subspan(sizeof(header));
-  if (!std::ranges::equal(header.magic, JournalHeader::kMagic) ||
-      header.version != JournalHeader::kVersion ||
-      header.config_length > rest.size()) {
-    return std::nullopt;
-  }
-  reader.config_ = rest.first(header.config_length);
-  reader.records_ = rest.subspan(header.config_length);
-  return reader;
-}
-
-std::string_view JournalReader::config() const {
-  // The one cast that the standard allows: any object may be read as chars.
-  return {reinterpret_cast<const char*>(config_.data()), config_.size()};
+  const auto start = ReadFileStart(JournalHeader::kMagic, file);
+  if (!start) return std::nullopt;
+  return JournalReader(*start);
 }
 
 Record JournalReader::operator[](std::size_t index) const {
   SL_CHECK(index < size());
   Record record;
-  std::memcpy(&record, records_.data() + index * sizeof(Record),
+  std::memcpy(&record, start_.rest.data() + index * sizeof(Record),
               sizeof(Record));
   return record;
 }

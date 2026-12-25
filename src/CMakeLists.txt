@@ -22,6 +22,13 @@ sl_library(world LINKS sl_base sl_protocol sl_book sl_exchange sl_pricing sl_jou
 sl_library(maker LINKS sl_base sl_protocol sl_book sl_feed sl_pricing sl_journal SOURCES
   maker/hot_path.cc maker/maker_config.cc maker/message_budget.cc maker/order_state.cc maker/quoter.cc
   maker/risk.cc)
+sl_library(live LINKS sl_base sl_protocol sl_book sl_exchange sl_feed sl_pricing sl_journal sl_maker sl_world SOURCES
+  live/clock.cc live/file.cc live/live_config.cc live/recorder.cc live/replay.cc live/state_file.cc live/verifier.cc
+  live/wire_log.cc)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(Threads REQUIRED)
+  sl_library(live_linux LINKS sl_live Threads::Threads SOURCES live/live_world.cc live/socket.cc)
+endif()
 sl_library(sim LINKS sl_base sl_protocol sl_book sl_exchange sl_feed sl_pricing sl_journal sl_maker sl_world SOURCES
   sim/faults.cc sim/invariants.cc sim/maker_client.cc
   sim/maker_invariants.cc sim/network.cc sim/results.cc sim/sim_config.cc sim/simulator.cc)

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds and tests with one compiler and one preset, outside the source tree:  scripts/ci.sh g++-14 release
-# The preset "fuzz" runs all fuzz targets at the same time, each for FUZZ_SECONDS.
+# The preset "fuzz" runs all fuzz targets at the same time, each for FUZZ_SECONDS. The preset "tsan" runs only the tests
+# with several threads.
 set -euo pipefail
 compiler=$1
 preset=$2
@@ -47,5 +48,9 @@ if [ "$preset" = fuzz ]; then
     if [ "$status" -ne 0 ]; then failed=1; fi
   done
   exit "$failed"
+fi
+if [ "$preset" = tsan ]; then
+  ctest --test-dir "$build" --output-on-failure -R '^(Ring|RingDeathTest|Recorder|Loopback)\.'
+  exit
 fi
 ctest --test-dir "$build" --output-on-failure -j "$(getconf _NPROCESSORS_ONLN)"

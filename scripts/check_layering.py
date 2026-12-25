@@ -17,6 +17,7 @@ RULES = {
     "journal": ({"base"}, 700),
     "world": ({"base", "protocol", "book", "exchange", "pricing", "journal"}, 900),
     "maker": ({"base", "protocol", "book", "feed", "pricing", "journal"}, 2000),
+    "live": ({"base", "protocol", "book", "exchange", "feed", "pricing", "journal", "maker", "world"}, 2000),
     "sim": ({"base", "protocol", "book", "exchange", "feed", "pricing", "journal", "maker", "world"}, 2000),
 }
 
