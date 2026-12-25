@@ -43,6 +43,9 @@ sl_test(exchange_test LINKS sl_test_tools SOURCES
 sl_test(feed_test LINKS sl_test_tools sl_feed SOURCES
   feed/feed_handler_test.cc feed/feed_tape.cc feed/feed_vs_exchange_test.cc)
 
+sl_test(world_test LINKS sl_world SOURCES
+  world/world_config_test.cc world/world_runner.cc world/world_test.cc)
+
 if(NOT EMSCRIPTEN)
   find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
   add_test(NAME script.layering COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_layering.py)
@@ -54,6 +57,7 @@ if(NOT EMSCRIPTEN)
   if(NOT SL_SANITIZE)
     add_test(NAME script.symbols COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_symbols.py
       $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol> $<TARGET_FILE:sl_book> $<TARGET_FILE:sl_exchange>
-      $<TARGET_FILE:sl_pricing> $<TARGET_FILE:sl_feed> $<TARGET_FILE:sl_journal>)
+      $<TARGET_FILE:sl_pricing> $<TARGET_FILE:sl_feed> $<TARGET_FILE:sl_journal>
+      $<TARGET_FILE:sl_world>)
   endif()
 endif()

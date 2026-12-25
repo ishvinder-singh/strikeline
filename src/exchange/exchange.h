@@ -34,6 +34,9 @@ class Exchange {
  public:
   // Starts with epoch 1.
   Exchange(const ExchangeConfig& config, TimeNs now);
+  Exchange(const Exchange&) = delete;
+  Exchange& operator=(const Exchange&) = delete;
+  ~Exchange() = default;
 
   // Connections. `connection` must be below kMaxConnections and not in use.
   void OnConnected(TimeNs now, ConnectionId connection);

@@ -1,67 +1,19 @@
 #include "base/config.h"
 
 #include <algorithm>
-#include <array>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include "base/check.h"
+#include "base/text.h"
 #include "base/time.h"
 
 namespace strikeline {
 namespace {
-
-struct Unit {
-  std::string_view name;
-  TimeNs size;
-};
-// "s" comes last, because the other names end with it.
-constexpr std::array<Unit, 4> kUnits = {
-    {{"ns", 1}, {"us", kMicrosecond}, {"ms", kMillisecond}, {"s", kSecond}}};
-
-// Returns null if the text ends with no unit.
-const Unit* FindUnit(std::string_view text) {
-  for (const Unit& unit : kUnits) {
-    if (text.ends_with(unit.name)) return &unit;
-  }
-  return nullptr;
-}
-
-std::string_view Trim(std::string_view text) {
-  constexpr std::string_view kSpace = " \t\r";
-  const std::size_t first = text.find_first_not_of(kSpace);
-  if (first == std::string_view::npos) return {};
-  return text.substr(first, text.find_last_not_of(kSpace) - first + 1);
-}
-
-// The whole text must be one number.
-template <typename Number>
-bool Parse(std::string_view text, Number& number) {
-  const char* end = text.data() + text.size();
-  const auto [stop, error] = std::from_chars(text.data(), end, number);
-  return error == std::errc() && stop == end;
-}
-
-template <typename Number>
-std::string Format(Number number) {
-  std::array<char, 32> buffer{};
-  const auto [end, error] =
-      std::to_chars(buffer.data(), buffer.data() + buffer.size(), number);
-  SL_CHECK(error == std::errc());
-  return {buffer.data(), end};
-}
-
-std::string Quote(std::string_view text) {
-  return "'" + std::string(text) + "'";
-}
 
 // Written so that a NaN is out of range.
 template <typename Number>
@@ -123,18 +75,11 @@ void Config::AddChoice(std::string section, std::string key, std::string* value,
 std::string Config::Read(std::string_view text) {
   for (Entry& entry : entries_) entry.seen = false;
   std::string section;
-  for (int number = 1; !text.empty(); ++number) {
-    const std::size_t end = std::min(text.find('\n'), text.size());
-    const std::string error =
-        ReadLine(Trim(text.substr(0, std::min(end, text.find('#')))), section);
-    if (!error.empty()) return "line " + std::to_string(number) + ": " + error;
-    text.remove_prefix(std::min(end + 1, text.size()));
-  }
-  return {};
+  return ForEachLine(
+      text, [&](std::string_view line) { return ReadLine(line, section); });
 }
 
 std::string Config::ReadLine(std::string_view line, std::string& section) {
-  if (line.empty()) return {};
   if (line.front() == '[') {
     if (line.back() != ']') return "missing ']'";
     section = Trim(line.substr(1, line.size() - 2));
@@ -164,42 +109,33 @@ Config::Entry* Config::Find(std::string_view section, std::string_view key) {
 }
 
 std::string Config::Assign(const Integer& target, std::string_view text) {
-  if (!Parse(text, *target.value))
-    return Quote(text) + " is not a whole number";
+  std::string error = Parse(text, *target.value);
+  if (!error.empty()) return error;
   return CheckRange(*target.value, target.low, target.high);
 }
 
 std::string Config::Assign(const Time& target, std::string_view text) {
-  const Unit* unit = FindUnit(text);
-  std::int64_t count = 0;
-  if (unit == nullptr ||
-      !Parse(Trim(text.substr(0, text.size() - unit->name.size())), count)) {
-    return Quote(text) + " is not a whole number with a unit (ns, us, ms, s)";
-  }
-  if (count > std::numeric_limits<TimeNs>::max() / unit->size || count < 0)
-    return Quote(text) + " is out of range";
-  *target.value = count * unit->size;
-  const std::string error = CheckRange(*target.value, target.low, target.high);
+  std::string error = ParseTime(text, *target.value);
+  if (!error.empty()) return error;
+  error = CheckRange(*target.value, target.low, target.high);
   return error.empty() ? error : error + " ns";
 }
 
 std::string Config::Assign(const Real& target, std::string_view text) {
-  if (!Parse(text, *target.value)) return Quote(text) + " is not a number";
+  std::string error = Parse(text, *target.value);
+  if (!error.empty()) return error;
   return CheckRange(*target.value, target.low, target.high);
 }
 
 std::string Config::Assign(const RealList& target, std::string_view text) {
   target.value->clear();
-  while (true) {
-    const std::size_t comma = std::min(text.find(','), text.size());
+  for (const std::string_view field : SplitFields(text)) {
     double number = 0;
-    std::string error = Assign(Real{&number, target.low, target.high},
-                               Trim(text.substr(0, comma)));
+    std::string error = Assign(Real{&number, target.low, target.high}, field);
     if (!error.empty()) return error;
     target.value->push_back(number);
-    if (comma == text.size()) return {};
-    text.remove_prefix(comma + 1);
   }
+  return {};
 }
 
 std::string Config::Assign(const Text& target, std::string_view text) {

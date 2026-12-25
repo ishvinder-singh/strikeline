@@ -15,6 +15,7 @@ RULES = {
     "feed": ({"base", "protocol", "book"}, 450),
     "pricing": ({"base"}, 700),
     "journal": ({"base"}, 700),
+    "world": ({"base", "protocol", "book", "exchange", "pricing", "journal"}, 900),
 }
 
 
