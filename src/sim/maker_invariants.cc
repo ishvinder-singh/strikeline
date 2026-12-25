@@ -86,8 +86,16 @@ void MakerInvariants::OnRecord(const Record& record) {
       break;
     case RecordType::kQuoteChange:
     case RecordType::kRequestSent:
-    case RecordType::kMakerStateChange:
       must_check_ = true;
+      break;
+    case RecordType::kMakerStateChange:
+      is_out_ = BodyOf<MakerStateChange>(record).state ==
+                static_cast<std::uint32_t>(MakerState::kOut);
+      must_check_ = true;
+      break;
+    case RecordType::kHedgeSent:
+      // Each one takes a message that it would need to come back.
+      if (is_out_) OnHarm(record.time);
       break;
     case RecordType::kKillSwitch:
       Fail("kill_switch", record.time,

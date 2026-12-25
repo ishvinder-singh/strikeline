@@ -55,7 +55,8 @@ checks that
 - the exchange refuses none of its messages, with two exceptions: quotes sent before the market maker could know that the
   exchange blocks them, and messages over the limit if the connection stalls or its delays vary more than expected;
 - its kill switch does not act, because none of these faults is a reason for it;
-- it quotes again some time after the last fault, and is never without quotes for long after that.
+- it quotes again some time after the last fault, and is never without quotes for long after that, unless it needs its
+  messages for hedges.
 
 With `--draw`, each seed also draws the settings: the policy, the limits, the delays and the rate of moves.
 

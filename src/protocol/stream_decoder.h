@@ -38,6 +38,8 @@ class StreamDecoder {
     is_broken_ = false;
   }
 
+  [[nodiscard]] bool is_broken() const { return is_broken_; }
+
  private:
   template <class OnMessage>
   [[nodiscard]] bool Decode(std::span<const std::byte> bytes,

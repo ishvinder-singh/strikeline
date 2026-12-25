@@ -596,17 +596,15 @@ TEST(Risk, KillSwitchClosesIfItCannotDelete) {
   EXPECT_TRUE(pit.wants_to_close());
 }
 
-// After an impossible message nobody knows where the next one begins. An answer
-// that seems to come later must not count.
-TEST(Risk, KillSwitchReadsNothingMore) {
+// After an impossible message nobody knows where the next one begins. So the
+// market maker would not see that its deletion was rejected either.
+TEST(Risk, KillSwitchClosesIfItCannotRead) {
   Pit pit;
   pit.Start();
   pit.HoldRequests();
   pit.Receive(Ack{.request_seq = 99});
   ASSERT_EQ(pit.maker().kill_reason(), KillReason::kImpossibleMessage);
-  // Logon, three times quotes, and the deletion
-  pit.Receive(Ack{.request_seq = 5});
-  pit.Advance(100 * kMillisecond);
+  EXPECT_EQ(pit.CountSent(MessageType::kDeleteAllQuotes), 1);
   EXPECT_TRUE(pit.wants_to_close());
 }
 

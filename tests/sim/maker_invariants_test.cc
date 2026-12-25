@@ -1,13 +1,16 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 
+#include "apps/scenario.h"
 #include "base/time.h"
 #include "journal/journal.h"
 #include "journal/records.h"
 #include "sim/faults.h"
 #include "sim/invariants.h"
 #include "sim/maker_client.h"
+#include "sim/sim_config.h"
 #include "sim/simulator.h"
 
 namespace strikeline {
@@ -41,6 +44,21 @@ TEST(MakerInvariants, RecoveryAllowsForProtection) {
     if ((*journal)[i].type == RecordType::kProtectionActed) ++acted;
   }
   EXPECT_GE(acted, 10);
+}
+
+// The market maker leaves with a delta of 1,346. The best price of the future
+// has 100 contracts, so the hedge takes 13 orders, of seven messages per
+// second.
+TEST(MakerInvariants, RecoveryAllowsForHedges) {
+  constexpr std::uint64_t kSeed = 1927;
+  SimInput input = ReadScenario(SL_SOURCE_DIR "/scenarios/base.ini", {});
+  input.config.world.duration = 15 * kSecond;
+  input.config.world.seed = kSeed;
+  DrawSettings(kSeed, input.config);
+  MakerClient client(input.config);
+  Simulator simulator(input, client);
+  simulator.Run();
+  EXPECT_EQ(simulator.violation().value_or(Violation{}).what, "");
 }
 
 }  // namespace

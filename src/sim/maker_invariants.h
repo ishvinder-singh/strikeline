@@ -36,6 +36,8 @@ namespace strikeline {
 //   delete_all     nothing rests after all quotes have been deleted
 //   kill_switch    never acts, because every fault can be handled
 //   recovery       it is never without quotes for long, except during faults
+//   and
+//                  while it needs its messages for hedges
 class MakerInvariants {
  public:
   explicit MakerInvariants(const SimConfig& config);
@@ -93,6 +95,7 @@ class MakerInvariants {
 
   std::optional<Violation> violation_;
   bool must_check_ = false;
+  bool is_out_ = false;  // the market maker, for lack of messages
 
   // At the exchange
   std::vector<std::int64_t> positions_;  // from the records of its matches

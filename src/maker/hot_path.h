@@ -541,7 +541,8 @@ void HotPath::SendDeleteAll(TimeNs now, Sink& sink) {
 }
 
 // The kill switch has acted: only the deletion of all quotes is left to do. If
-// the exchange does not confirm it, the end of the connection deletes them.
+// the exchange does not confirm it, or its answers can no longer be read, the
+// end of the connection deletes them.
 template <class Sink>
 void HotPath::DeleteForGood(TimeNs now, Sink& sink) {
   constexpr TimeNs kPatience = 100 * kMillisecond;
@@ -557,6 +558,10 @@ void HotPath::DeleteForGood(TimeNs now, Sink& sink) {
     return;
   }
   if (must_send) SendDeleteAll(now, sink);
+  if (decoder_.is_broken()) {
+    Close(sink);
+    return;
+  }
   WakeAt(std::min(delete_again_at_, kill_deadline_));
 }
 
