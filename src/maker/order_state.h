@@ -153,8 +153,8 @@ class OrderState {
   }
   // Removes the changes of the first request, and the request.
   void Forget();
-  [[nodiscard]] bool Answer(QuoteSide& side, QuoteStatus status,
-                            OrderId& next_order_id);
+  [[nodiscard]] static bool Answer(QuoteSide& side, QuoteStatus status,
+                                   OrderId& next_order_id);
   [[nodiscard]] bool TakeFromHedge(const Fill& fill);
   [[nodiscard]] static bool TakeFromQuote(QuoteSide& side, const Fill& fill);
 

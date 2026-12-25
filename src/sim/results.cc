@@ -13,6 +13,7 @@
 #include "base/types.h"
 #include "journal/journal.h"
 #include "journal/records.h"
+#include "maker/hot_path.h"
 #include "pricing/contracts.h"
 #include "pricing/vol_surface.h"
 #include "protocol/order_messages.h"
@@ -60,6 +61,16 @@ class Observer {
         }
         break;
       }
+      case RecordType::kMakerStateChange:
+        is_quoting_ = MakerState{static_cast<std::uint8_t>(
+                          BodyOf<MakerStateChange>(record).state)} ==
+                      MakerState::kQuoting;
+        break;
+      case RecordType::kGapOpened:
+        if (record.actor != Actor::kHotPath) break;
+        ++results_.gaps;
+        if (is_quoting_) ++results_.gaps_while_quoting;
+        break;
       case RecordType::kProtectionActed:
       case RecordType::kConnectionChange:
       case RecordType::kEpochStarted:
@@ -186,6 +197,7 @@ class Observer {
   TimeNs now_ = 0;
   std::int64_t live_ = 0;  // sides with a quote
   std::int64_t stale_ = 0;
+  bool is_quoting_ = false;
   bool is_in_episode_ = false;
   bool episode_is_hit_ = false;
   TimeNs episode_start_ = 0;
@@ -231,6 +243,8 @@ std::string ToJson(const MakerResults& results) {
   add_real("sniper_edge", results.sniper_edge);
   add("hedge_contracts", results.hedge_contracts);
   add_real("hedge_ticks", results.hedge_ticks);
+  add("gaps", results.gaps);
+  add("gaps_while_quoting", results.gaps_while_quoting);
   add("duration", results.duration);
   add("sides", results.sides);
   add("live_time", results.live_time);

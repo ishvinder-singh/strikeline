@@ -61,10 +61,13 @@ class Simulator final : private ExchangeSink, private ClientSink {
   void Run();
 
   [[nodiscard]] const std::optional<Violation>& violation() const {
-    // Another client may do what a market maker must not.
-    const bool is_general =
-        invariants_.violation() || client_.maker() == nullptr;
-    return is_general ? invariants_.violation() : maker_invariants_.violation();
+    // Another client may do what a market maker must not. If a market maker
+    // breaks the rules of the exchange, both may fail at once, and the first of
+    // these names the cause.
+    const bool blames_maker =
+        client_.maker() != nullptr && maker_invariants_.violation();
+    return blames_maker ? maker_invariants_.violation()
+                        : invariants_.violation();
   }
   [[nodiscard]] const Invariants& invariants() const { return invariants_; }
   [[nodiscard]] const World& world() const { return world_; }

@@ -15,6 +15,8 @@ MAKER, TAKERS = 1, 2
 BUY = 0
 DELETE_ALL = 4
 FUTURE_TICK = 50
+QUOTING = 6  # a state of the market maker
+HOT_PATH = "hot path"  # the part that follows the future
 
 
 class Options:
@@ -75,13 +77,15 @@ def calculate(journal):
     result = dict.fromkeys(
         ["ordinary_trades", "ordinary_contracts", "ordinary_edge", "sniper_trades", "sniper_contracts", "sniper_edge"], 0
     )
-    result |= {"hedge_contracts": 0, "hedge_ticks": 0, "duration": duration, "sides": 2 * len(options.contracts)}
+    result |= {"hedge_contracts": 0, "hedge_ticks": 0, "gaps": 0, "gaps_while_quoting": 0}
+    result |= {"duration": duration, "sides": 2 * len(options.contracts)}
     result |= {"live_time": 0, "good_live_time": 0}
     future, values = None, None
     quotes = {}  # (option, whether it buys): price
     stale = set()
     episodes, hits, start, is_hit = [], 0, None, False
     now = 0
+    is_quoting = False
 
     def is_stale(quote):
         return edge(quote[1], values[quote[0]], quotes[quote]) < 0
@@ -107,6 +111,11 @@ def calculate(journal):
                 quotes[quote] = fields["price"]
                 if is_stale(quote):
                     stale.add(quote)
+        elif record.name == "MakerStateChange":
+            is_quoting = fields["state"] == QUOTING
+        elif record.name == "GapOpened" and record.actor == HOT_PATH:
+            result["gaps"] += 1
+            result["gaps_while_quoting"] += is_quoting
         elif record.name in ("ProtectionActed", "ConnectionChange", "EpochStarted") or (
             record.name == "RequestHandled"
             and (fields["participant"], fields["message_type"], fields["reject_reason"]) == (MAKER, DELETE_ALL, 0)

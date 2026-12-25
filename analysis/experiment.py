@@ -1,0 +1,55 @@
+"""What the experiments share: many simulations at the same time, raw results as CSV, and intervals."""
+
+import csv
+import json
+import os
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "results"
+SL_SIM = ROOT / "build/release/apps/sl_sim"
+
+
+def simulate(settings, seeds, scenario="scenarios/base.ini"):
+    """Runs the scenario once with each seed, like (1, 20). Returns one dictionary per run."""
+    command = [SL_SIM, scenario, "--results", "--seeds", f"{seeds[0]}-{seeds[1]}"]
+    for key, value in settings.items():
+        command += ["--set", f"{key}={value}"]
+    output = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return [{"seed": run["seed"], **run["results"]} for run in map(json.loads, output.splitlines())]
+
+
+def in_parallel(function, items):
+    """Leaves one processor free."""
+    with ThreadPoolExecutor(max(1, os.cpu_count() - 1)) as pool:
+        return list(pool.map(function, items))
+
+
+def captured_edge(run):
+    """In price units per second."""
+    return (run["ordinary_edge"] + run["sniper_edge"]) / (run["duration"] / 1e9)
+
+
+def interval(differences):
+    """A 95% bootstrap interval of the mean."""
+    values = np.asarray(differences, dtype=float)
+    random = np.random.default_rng(1)
+    means = values[random.integers(0, len(values), (10_000, len(values)))].mean(axis=1)
+    return tuple(np.quantile(means, [0.025, 0.975]))
+
+
+def write_csv(name, rows):
+    """The first line names the commit that made the results."""
+    commit = subprocess.run(
+        ["git", "describe", "--always", "--dirty"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    RESULTS.mkdir(exist_ok=True)
+    with (RESULTS / name).open("w", newline="") as file:
+        file.write(f"# commit {commit}\n")
+        writer = csv.DictWriter(file, rows[0].keys(), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)

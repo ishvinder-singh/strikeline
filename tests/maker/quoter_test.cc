@@ -3,7 +3,9 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -30,7 +32,7 @@ constexpr std::uint8_t kBoth = QuoteEntry::kBidBit | QuoteEntry::kAskBit;
 // the quotes should be 940 and 1060. A message has two entries.
 class Desk {
  public:
-  explicit Desk(MakerConfig config, std::size_t options = 6,
+  explicit Desk(const MakerConfig& config, std::size_t options = 6,
                 std::uint32_t limit = 10)
       : quoter(config, 2, options),
         limits(config.max_delta, config.max_vega),
@@ -243,8 +245,7 @@ TEST(Quoter, BatchGoesRound) {
 TEST(Quoter, ChangesAQuoteOnlyForAReason) {
   const auto plan = [](std::int32_t bid, std::int32_t ask, Qty qty,
                        double value) {
-    MakerConfig config = ConfigOf("worst_first");
-    Desk desk(config, 1);
+    Desk desk(ConfigOf("worst_first"), 1);
     desk.Rest(1, bid, ask, qty);
     desk.SetValue(1, value);
     return Describe(desk.Plan());
@@ -416,17 +417,15 @@ TEST(Hedger, HedgesOutsideTheBand) {
   };
   EXPECT_FALSE(hedge(25));
   EXPECT_FALSE(hedge(-25));
-  const auto sell = hedge(25.6);
-  ASSERT_TRUE(sell);
-  EXPECT_EQ(sell->side, Side::kAsk);
-  EXPECT_EQ(sell->qty, 26);
-  EXPECT_EQ(sell->price, Price(499'950));
-  const auto buy = hedge(-31.4);
-  ASSERT_TRUE(buy);
-  EXPECT_EQ(buy->side, Side::kBid);
-  EXPECT_EQ(buy->qty, 31);
-  EXPECT_EQ(buy->price, Price(500'100));
-  EXPECT_EQ(hedge(1e9)->qty, 10'000);
+  const Hedge sell = hedge(25.6).value_or(Hedge{});
+  EXPECT_EQ(sell.side, Side::kAsk);
+  EXPECT_EQ(sell.qty, 26);
+  EXPECT_EQ(sell.price, Price(499'950));
+  const Hedge buy = hedge(-31.4).value_or(Hedge{});
+  EXPECT_EQ(buy.side, Side::kBid);
+  EXPECT_EQ(buy.qty, 31);
+  EXPECT_EQ(buy.price, Price(500'100));
+  EXPECT_EQ(hedge(1e9).value_or(Hedge{}).qty, 10'000);
 }
 
 TEST(EdgeRate, FadesOnlyWhileQuoting) {

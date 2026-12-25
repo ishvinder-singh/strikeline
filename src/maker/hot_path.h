@@ -126,7 +126,7 @@ class HotPath {
   }
   void ReadFuture();
   void NoticeSight(TimeNs now);
-  void Reprice();
+  void Reprice(const VolSurface& surface);
   void MeasureRisk();
   // Quotes again if all conditions hold, or notes when to try.
   void TryToStart(TimeNs now);
@@ -193,11 +193,11 @@ class HotPath {
 
   // The market
   FeedHandler feed_;
+  std::optional<VolSurface> surface_;
+  std::vector<OptionPrice> prices_;  // empty until all is known
   Price future_ = {};  // the middle of its best prices, when last valid
   bool future_is_valid_ = false;
-  std::optional<VolSurface> surface_;
   bool prices_are_old_ = false;
-  std::vector<OptionPrice> prices_;  // empty until all is known
 
   // Quotes and positions
   OrderState orders_;
@@ -206,20 +206,25 @@ class HotPath {
   EdgeRate edge_rate_;
   Exposure exposure_;
   RiskLimits limits_;
-  bool policy_is_due_ = false;
   TimeNs policy_wake_ = kNever;
+  bool policy_is_due_ = false;
 
   // The connection
   StreamDecoder decoder_{Sender::kExchange};
+  TimeNs last_sent_ = 0;
+  TimeNs last_received_ = 0;
+  TimeNs reactivate_at_ = 0;
+  std::uint32_t next_seq_ = 1;
   bool is_connected_ = false;
   bool is_closing_ = false;
   bool is_logged_on_ = false;
-  std::uint32_t next_seq_ = 1;
-  TimeNs last_sent_ = 0;
-  TimeNs last_received_ = 0;
   Request protection_ = Request::kNotNeeded;
   Request reactivation_ = Request::kNotNeeded;
-  TimeNs reactivate_at_ = 0;
+
+  TimeNs blind_since_;               // kNever: sees the market
+  TimeNs delete_again_at_ = kNever;  // after a rejection
+  TimeNs kill_deadline_ = kNever;    // for the exchange's answer
+  TimeNs wake_ = kNever;
 
   // Conditions for quoting that no other member shows
   std::optional<KillReason> kill_reason_;
@@ -227,14 +232,9 @@ class HotPath {
   bool has_sight_ = false;
   bool is_in_ = false;
 
-  TimeNs blind_since_;               // kNever: sees the market
-  bool blindness_is_done_ = false;   // the action for it has been taken
-  TimeNs delete_again_at_ = kNever;  // after a rejection
-  TimeNs kill_deadline_ = kNever;    // for the exchange's answer
+  bool blindness_is_done_ = false;  // the action for it has been taken
   bool is_deleted_for_good_ = false;
-
   MakerState written_state_ = MakerState::kOffline;
-  TimeNs wake_ = kNever;
 };
 
 // Implementation details below.
@@ -308,7 +308,7 @@ void HotPath::Continue(TimeNs now, Sink& sink) {
   wake_ = kNever;
   NoticeSight(now);
   if (prices_are_old_ && surface_ && future_ != Price()) {
-    Reprice();
+    Reprice(*surface_);
     Write(now, Repriced{.packet = feed_.next_seq() - 1, .future = future_},
           sink);
   }
@@ -509,7 +509,7 @@ void HotPath::SendQuotes(TimeNs now, std::span<const QuoteEntry> entries,
         return;
       }
     }
-    std::array<std::byte, kMaxMessageBytes> message;
+    std::array<std::byte, kMaxMessageBytes> message{};
     const std::size_t size = sizeof(MassQuote) + part.size_bytes();
     const MassQuote head{.header = HeaderFor<MassQuote>(
                              next_seq_, static_cast<std::uint64_t>(now), size),

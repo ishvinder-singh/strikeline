@@ -30,6 +30,10 @@ struct MakerResults {
   std::int64_t hedge_contracts = 0;
   double hedge_ticks = 0;
 
+  // Gaps in the future's feed, and those that began while it was quoting
+  std::int64_t gaps = 0;
+  std::int64_t gaps_while_quoting = 0;
+
   TimeNs duration = 0;
   std::int64_t sides = 0;         // two for each option
   TimeNs live_time = 0;           // summed over the sides with a quote

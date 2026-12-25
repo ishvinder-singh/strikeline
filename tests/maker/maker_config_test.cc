@@ -3,12 +3,13 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <vector>
 
 #include "pricing/contracts.h"
-#include "pricing/svi.h"
+#include "pricing/vol_surface.h"
 #include "sim/sim_config.h"
 #include "tests/maker/pit.h"
 #include "world/world_config.h"
@@ -16,7 +17,6 @@
 namespace strikeline {
 namespace {
 
-using testing::HasSubstr;
 using testing::StartsWith;
 
 TEST(MakerConfig, RefusesWhatCannotWork) {

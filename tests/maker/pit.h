@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -12,6 +13,8 @@
 #include "base/time.h"
 #include "base/types.h"
 #include "exchange/exchange.h"
+#include "exchange/exchange_config.h"
+#include "exchange/exchange_sink.h"
 #include "journal/records.h"
 #include "maker/hot_path.h"
 #include "pricing/contracts.h"
@@ -134,7 +137,7 @@ class Pit final : public ExchangeSink {
   Contracts contracts_;
   TimeNs now_ = 0;
   Exchange exchange_;
-  std::optional<HotPath> maker_;  // has a value from the constructor on
+  std::unique_ptr<HotPath> maker_;  // never null
   MakerSink maker_sink_{*this};
 
   bool is_connected_ = false;

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <span>
 
@@ -13,7 +12,6 @@
 #include "journal/records.h"
 #include "maker/feed_journal.h"
 #include "protocol/feed_messages.h"
-#include "protocol/wire.h"
 #include "sim/sim_client.h"
 #include "sim/sim_config.h"
 #include "world/world_config.h"

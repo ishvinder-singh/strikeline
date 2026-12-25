@@ -22,7 +22,11 @@ if [[ $compiler == g++* && $(uname -m) == aarch64 ]]; then
   export ASAN_OPTIONS=detect_stack_use_after_return=0
 fi
 
-cmake -S "$source" -B "$build" --preset "$preset" -DCMAKE_CXX_COMPILER="$compiler" > "$build.log" || { cat "$build.log"; exit 1; }
+# Sanitizers make a simulation several times slower.
+seeds=100
+if [ "$preset" = asan ]; then seeds=30; fi
+
+cmake -S "$source" -B "$build" --preset "$preset" -DCMAKE_CXX_COMPILER="$compiler" -DSL_DST_SEEDS="$seeds" > "$build.log" || { cat "$build.log"; exit 1; }
 cmake --build "$build"
 if [ "$preset" = fuzz ]; then
   names=()

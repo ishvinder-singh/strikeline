@@ -26,4 +26,8 @@ elseif(NOT SL_SANITIZE STREQUAL "")
   message(FATAL_ERROR "SL_SANITIZE must be address, thread or empty")
 endif()
 target_compile_options(sl_flags INTERFACE ${sl_sanitizer})
+if(SL_SANITIZE)
+  # Without any optimisation, a simulation takes longer than the time that it simulates.
+  target_compile_options(sl_flags INTERFACE -O1)
+endif()
 target_link_options(sl_flags INTERFACE ${sl_sanitizer})

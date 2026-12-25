@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -10,6 +11,7 @@
 #include "feed/feed_handler.h"
 #include "journal/records.h"
 #include "maker/feed_journal.h"
+#include "maker/hot_path.h"
 #include "pricing/vol_surface.h"
 #include "protocol/feed_messages.h"
 #include "sim/sim_client.h"
@@ -22,12 +24,12 @@ MakerClient::MakerClient(const SimConfig& config)
     : config_(config.maker),
       rules_(MakeExchangeRules(config.world)),
       contracts_(MakeContracts(config.world)) {
-  OnRestart(0);
+  Start(0);
 }
 
-void MakerClient::OnRestart(TimeNs now) {
-  hot_path_.emplace(config_, rules_, contracts_, now);
-  options_feed_.emplace(
+void MakerClient::Start(TimeNs now) {
+  hot_path_ = std::make_unique<HotPath>(config_, rules_, contracts_, now);
+  options_feed_ = std::make_unique<FeedHandler>(
       FeedHandlerConfig{
           .channel = Product::kOptions,
           .option_count = contracts_.option_count(),

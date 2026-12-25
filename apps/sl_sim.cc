@@ -153,9 +153,9 @@ bool PrintResults(const SimInput& input) {
   const std::span<const std::byte> bytes = run.simulator().journal();
   const auto journal = JournalReader::Open(bytes);
   if (!journal) throw std::logic_error("the journal of the run is damaged");
-  std::cout << "{\"seed\": " << input.config.world.seed << ", \"hash\": \""
-            << HashJournal(bytes) << "\", \"violated\": \"" << run.violated()
-            << "\", \"results\": "
+  std::cout << R"({"seed": )" << input.config.world.seed << R"(, "hash": ")"
+            << HashJournal(bytes) << R"(", "violated": ")" << run.violated()
+            << R"(", "results": )"
             << ToJson(ComputeResults(input.config, *journal)) << "}\n";
   WriteJournal(input.config.journal, bytes);
   return run.violated().empty();

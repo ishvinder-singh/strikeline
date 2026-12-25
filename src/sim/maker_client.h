@@ -2,6 +2,7 @@
 #define STRIKELINE_SIM_MAKER_CLIENT_H_
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -31,7 +32,7 @@ class MakerClient : public SimClient {
   [[nodiscard]] TimeNs NextTimer() const override;
   void OnSurface(TimeNs now, const VolSurface& surface,
                  ClientSink& sink) override;
-  void OnRestart(TimeNs now) override;
+  void OnRestart(TimeNs now) override { Start(now); }
 
   [[nodiscard]] bool wants_connection() const override {
     return hot_path_->wants_connection();
@@ -43,15 +44,19 @@ class MakerClient : public SimClient {
 
   [[nodiscard]] std::optional<Belief> BeliefAbout(
       Product channel) const override;
-  [[nodiscard]] const HotPath* maker() const override { return &*hot_path_; }
+  [[nodiscard]] const HotPath* maker() const override {
+    return hot_path_.get();
+  }
 
  private:
+  void Start(TimeNs now);
+
   MakerConfig config_;
   ExchangeRules rules_;
   Contracts contracts_;
-  // Both have a value from the constructor on. A restart makes new ones.
-  std::optional<HotPath> hot_path_;
-  std::optional<FeedHandler> options_feed_;
+  // Never null. A restart makes new ones.
+  std::unique_ptr<HotPath> hot_path_;
+  std::unique_ptr<FeedHandler> options_feed_;
 };
 
 }  // namespace strikeline

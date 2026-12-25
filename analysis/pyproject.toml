@@ -2,4 +2,9 @@
 name = "strikeline-analysis"
 version = "0"
 requires-python = ">=3.12"
-dependencies = ["mpmath", "scipy"]
+dependencies = [
+    "matplotlib>=3.11.2",
+    "mpmath",
+    "numpy>=2.5.5",
+    "scipy",
+]

@@ -7,7 +7,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -15,10 +14,13 @@
 
 #include "base/time.h"
 #include "base/types.h"
+#include "book/order_book.h"
+#include "feed/feed_handler.h"
 #include "journal/records.h"
 #include "protocol/order_messages.h"
 #include "sim/sim_config.h"
 #include "tests/maker/pit.h"
+#include "world/world_config.h"
 
 namespace strikeline {
 namespace {

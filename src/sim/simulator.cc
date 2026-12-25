@@ -17,6 +17,7 @@
 #include "exchange/exchange_config.h"
 #include "journal/journal.h"
 #include "journal/records.h"
+#include "maker/hot_path.h"
 #include "maker/maker_config.h"
 #include "pricing/vol_surface.h"
 #include "protocol/feed_messages.h"

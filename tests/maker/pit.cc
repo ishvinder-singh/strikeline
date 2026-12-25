@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -11,7 +12,9 @@
 #include "base/types.h"
 #include "book/order_book.h"
 #include "exchange/exchange.h"
+#include "exchange/exchange_config.h"
 #include "journal/records.h"
+#include "maker/hot_path.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
@@ -46,8 +49,8 @@ Pit::Pit(const SimConfig& config)
 
 void Pit::RestartMaker() {
   if (is_connected_) Disconnect();
-  maker_.emplace(config_.maker, MakeExchangeRules(config_.world), contracts_,
-                 now_);
+  maker_ = std::make_unique<HotPath>(
+      config_.maker, MakeExchangeRules(config_.world), contracts_, now_);
 }
 
 void Pit::GiveSurface() {
