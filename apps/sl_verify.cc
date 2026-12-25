@@ -79,12 +79,13 @@ void PrintErrors(const std::vector<std::string>& errors) {
 
 int Main(std::span<char* const> arguments) {
   const Files files = ReadOptions(arguments);
-  const std::string& first = files.world.front();
-  const MappedFile first_file(first);
-  const SimConfig config =
-      ReadConfig(OpenJournal(first, first_file).config()).scenario.config;
-
-  Verifier verifier(config.world, config.maker.max_position);
+  // Each program knows its own side of the rules.
+  const auto config_of = [](const std::string& path) {
+    const MappedFile file(path);
+    return ReadConfig(OpenJournal(path, file).config()).scenario.config;
+  };
+  Verifier verifier(config_of(files.world.front()).world,
+                    config_of(files.maker.front()).maker.max_position);
   for (const std::string& path : files.world) {
     const MappedFile file(path);
     verifier.AddWorldJournal(OpenJournal(path, file));

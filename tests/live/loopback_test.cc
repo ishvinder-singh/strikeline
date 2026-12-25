@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -72,16 +73,20 @@ TEST(Loopback, HotThreadDoesNotAllocateAfterStart) {
   JournalRing maker_journal(1 << 16);
   Ring<WireCell> cells(1 << 16);
   WireLog wire_log(cells);
-  const auto options = [](Program program) {
-    return Recorder::Options{.journal = {},
-                             .wire_log = {},
-                             .program = program,
-                             .seed = 1,
-                             .commit = {},
-                             .config = {}};
+  // The recorders look into the records only if they have a file.
+  const auto options = [](Program program, const std::string& name) {
+    return Recorder::Options{
+        .journal = ::testing::TempDir() + "loopback_" + name + ".slj",
+        .wire_log = ::testing::TempDir() + "loopback_" + name + ".slw",
+        .program = program,
+        .seed = 1,
+        .commit = {},
+        .config = {}};
   };
-  Recorder world_recorder(options(Program::kLiveWorld), world_journal, nullptr);
-  Recorder maker_recorder(options(Program::kLiveMaker), maker_journal, &cells);
+  Recorder world_recorder(options(Program::kLiveWorld, "world"), world_journal,
+                          nullptr);
+  Recorder maker_recorder(options(Program::kLiveMaker, "maker"), maker_journal,
+                          &cells);
 
   std::atomic<bool> stop_world = false;
   std::atomic<bool> stop_maker = false;

@@ -12,10 +12,11 @@
 namespace strikeline {
 
 // What the exchange keeps when its process ends: the number of the last epoch,
-// and the fills and message numbers of one participant. Entries are only ever
-// appended, so the file is good also after a process that was killed. Such a
-// process loses the numbers of its last messages except those of fills, and the
-// next one uses them again. Only fills are ever sent again.
+// and the fills and numbers of one participant. Entries are only ever appended,
+// so a process that is killed loses at most the one that it is writing.
+//
+// It also loses the numbers of its last messages except those of fills, and the
+// next process uses them again. The market maker compares only those of fills.
 struct ExchangeState {
   std::uint16_t epoch = 0;  // 0: there was none
   Exchange::KeptState kept;
@@ -26,19 +27,20 @@ struct ExchangeState {
 
 class StateFile {
  public:
-  // Notes that a new epoch begins. An empty path: nothing is written.
-  StateFile(const std::string& path, std::uint16_t epoch);
+  // Continues the file, of which `state` is the content, and notes that the
+  // next epoch begins. An empty path: nothing is written.
+  StateFile(const std::string& path, const ExchangeState& state);
 
-  // Appends the fills that are new since the last call.
-  void SaveFills(const Exchange::KeptState& kept);
-  // Also notes the numbers.
+  // Appends the fills that are new since the last call, and the number of a new
+  // session.
   void Save(const Exchange::KeptState& kept);
-  // Those are in the file already.
-  void SkipFills(std::size_t count) { saved_fills_ = count; }
+  // At the end of the process: appends the number of the last message.
+  void SaveNumbers(const Exchange::KeptState& kept);
 
  private:
   FileDescriptor file_;
-  std::size_t saved_fills_ = 0;
+  std::size_t saved_fills_;
+  std::uint32_t saved_session_;
 };
 
 }  // namespace strikeline

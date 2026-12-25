@@ -59,10 +59,10 @@ class LiveMaker {
   }
 
  private:
-  // For so many packets, the exchange's answers may have to wait.
-  static constexpr int kMaxPackets = 32;
+  // So often in a row, up to three packets each time. The exchange's answers
+  // may have to wait for that.
+  static constexpr int kMaxPolls = 10;
   static constexpr TimeNs kConnectInterval = 100 * kMillisecond;
-  static constexpr TimeNs kPatience = kSecond;
 
   void ReceiveFeed();
   void ReceiveOrderBytes();
@@ -76,7 +76,6 @@ class LiveMaker {
   Receiver& receiver_;
   TcpConnector connector_;
   TcpConnection connection_;
-  bool is_connecting_ = false;
   bool must_close_ = false;
   TimeNs next_attempt_ = 0;
   ReactionTimer timer_;
@@ -91,7 +90,6 @@ template <class Receiver>
 KillReason LiveMaker<Receiver>::Run(const std::atomic<bool>& stop) {
   const HotPath& hot_path = hot_path_.hot_path();
   hot_path_.OnSurface(clock_.Now(), surface_, *this);
-  std::optional<TimeNs> deadline;
   while (true) {
     ReceiveFeed();
     ReceiveOrderBytes();
@@ -109,9 +107,8 @@ KillReason LiveMaker<Receiver>::Run(const std::atomic<bool>& stop) {
       }
       continue;
     }
-    if (!deadline) deadline = now + kPatience;
-    if (hot_path.is_deleted_for_good() || !connection_.is_open() ||
-        now >= *deadline) {
+    // Without an answer, the hot path soon ends the connection.
+    if (hot_path.is_deleted_for_good() || !connection_.is_open()) {
       connection_.Close();
       return *reason;
     }
@@ -120,7 +117,7 @@ KillReason LiveMaker<Receiver>::Run(const std::atomic<bool>& stop) {
 
 template <class Receiver>
 void LiveMaker<Receiver>::ReceiveFeed() {
-  for (int packets = 0; packets < kMaxPackets;) {
+  for (int polls = 0; polls < kMaxPolls; ++polls) {
     const int received = receiver_.Poll(
         [this](FeedStream stream, std::span<const std::byte> packet) {
           const TimeNs now = clock_.Now();
@@ -131,7 +128,6 @@ void LiveMaker<Receiver>::ReceiveFeed() {
           FinishEvent(now);
         });
     if (received == 0) return;
-    packets += received;
   }
 }
 
@@ -152,16 +148,14 @@ void LiveMaker<Receiver>::ReceiveOrderBytes() {
 template <class Receiver>
 void LiveMaker<Receiver>::KeepConnected(TimeNs now) {
   if (connection_.is_open()) return;
-  if (!is_connecting_) {
+  if (connector_.Poll() != TcpConnector::Result::kConnected) {
     if (now < next_attempt_) return;
+    // An attempt that is still waiting ends too: if its first packet was lost,
+    // the kernel would send it again only after seconds.
     next_attempt_ = now + kConnectInterval;
     connector_.Start();
-    is_connecting_ = true;
+    return;
   }
-  const TcpConnector::Result result = connector_.Poll();
-  if (result == TcpConnector::Result::kWaiting) return;
-  is_connecting_ = false;
-  if (result == TcpConnector::Result::kFailed) return;
   connection_ = connector_.Take();
   hot_path_.OnConnected(now, *this);
   FinishEvent(now);

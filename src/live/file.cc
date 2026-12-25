@@ -26,7 +26,7 @@ void ThrowSystemError(const std::string& what) {
 
 MappedFile::MappedFile(const std::string& path) {
   const FileDescriptor file(open(path.c_str(), O_RDONLY | O_CLOEXEC));
-  struct stat status{};
+  struct stat status = {};
   if (!file.is_open() || fstat(file.get(), &status) != 0)
     ThrowSystemError("cannot read " + path);
   const auto size = static_cast<std::size_t>(status.st_size);
@@ -56,6 +56,14 @@ void WriteAll(const FileDescriptor& file, std::span<const std::byte> bytes) {
     if (written < 0) ThrowSystemError("cannot write to a file");
     bytes = bytes.subspan(static_cast<std::size_t>(written));
   }
+}
+
+void RemovePartialEntry(const FileDescriptor& file, std::size_t entry_size) {
+  struct stat status = {};
+  if (fstat(file.get(), &status) != 0) ThrowSystemError("cannot read a file");
+  const auto rest = status.st_size % static_cast<off_t>(entry_size);
+  if (rest != 0 && ftruncate(file.get(), status.st_size - rest) != 0)
+    ThrowSystemError("cannot shorten a file");
 }
 
 }  // namespace strikeline

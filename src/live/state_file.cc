@@ -57,20 +57,27 @@ ExchangeState ReadExchangeState(std::span<const std::byte> file) {
   return state;
 }
 
-StateFile::StateFile(const std::string& path, std::uint16_t epoch) {
+StateFile::StateFile(const std::string& path, const ExchangeState& state)
+    : saved_fills_(state.kept.fills.size()),
+      saved_session_(state.kept.session_id) {
   if (path.empty()) return;
   file_ = OpenForWriting(path, OpenMode::kAppend);
-  Append(file_, {.kind = EntryKind::kEpoch, .epoch = epoch, .fill = {}});
-}
-
-void StateFile::SaveFills(const Exchange::KeptState& kept) {
-  for (; saved_fills_ < kept.fills.size(); ++saved_fills_) {
-    Append(file_, {.kind = EntryKind::kFill, .fill = kept.fills[saved_fills_]});
-  }
+  // Otherwise nobody could read what follows.
+  RemovePartialEntry(file_, sizeof(Entry));
+  Append(file_, {.kind = EntryKind::kEpoch,
+                 .epoch = static_cast<std::uint16_t>(state.epoch + 1),
+                 .fill = {}});
 }
 
 void StateFile::Save(const Exchange::KeptState& kept) {
-  SaveFills(kept);
+  for (; saved_fills_ < kept.fills.size(); ++saved_fills_) {
+    Append(file_, {.kind = EntryKind::kFill, .fill = kept.fills[saved_fills_]});
+  }
+  if (kept.session_id != saved_session_) SaveNumbers(kept);
+}
+
+void StateFile::SaveNumbers(const Exchange::KeptState& kept) {
+  saved_session_ = kept.session_id;
   Append(file_, {.kind = EntryKind::kNumbers,
                  .session_id = kept.session_id,
                  .last_seq = kept.last_seq,

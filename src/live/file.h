@@ -58,6 +58,8 @@ enum class OpenMode : std::uint8_t { kReplace, kAppend };
 [[nodiscard]] FileDescriptor OpenForWriting(const std::string& path,
                                             OpenMode mode);
 void WriteAll(const FileDescriptor& file, std::span<const std::byte> bytes);
+// Removes what follows the last whole entry, if all have `entry_size` bytes.
+void RemovePartialEntry(const FileDescriptor& file, std::size_t entry_size);
 
 }  // namespace strikeline
 

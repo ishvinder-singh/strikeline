@@ -44,6 +44,13 @@ TEST(Udp, ReceivesFromAGroup) {
             std::vector(packet.begin(), packet.end()));
 }
 
+// The kernel reports an unused port at the next packet, which is not to blame.
+TEST(Udp, SendsToNobody) {
+  const UdpSender sender(kLocal, MakeAddress(kLocal, kPort + 9));
+  const std::array<std::byte, 3> packet{};
+  for (int i = 0; i < 10; ++i) EXPECT_TRUE(sender.Send(packet));
+}
+
 // Nobody would notice lost packets if this number were wrong.
 TEST(Udp, CountsWhatTheKernelDrops) {
   const sockaddr_in address = MakeAddress(kLocal, kPort + 1);

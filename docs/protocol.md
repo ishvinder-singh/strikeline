@@ -172,6 +172,7 @@ A `length` out of range or an unknown `type` ends the connection.
 ### Session
 
 1. The first message must be `Logon`. The exchange answers with `LogonAck`, or with `Reject` and the end of the connection.
+   It also refuses a `last_fill_seq` above the number of its last message.
 2. The exchange then sends all fills with a number above `last_fill_seq` again, with their original numbers and flag bit
    0. New messages follow them. Other lost messages are not sent again, so a client that has just logged on accepts jumps
    in the numbers.

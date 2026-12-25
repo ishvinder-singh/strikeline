@@ -109,8 +109,13 @@ UdpSender::UdpSender(const std::string& interface, const sockaddr_in& target)
 }
 
 bool UdpSender::Send(std::span<const std::byte> packet) const {
-  return send(socket_.get(), packet.data(), packet.size(), 0) ==
-         static_cast<ssize_t>(packet.size());
+  const auto send_once = [&] {
+    return send(socket_.get(), packet.data(), packet.size(), 0);
+  };
+  ssize_t sent = send_once();
+  // This is about an earlier packet: nobody was there to receive it.
+  if (sent < 0 && errno == ECONNREFUSED) sent = send_once();
+  return sent == static_cast<ssize_t>(packet.size());
 }
 
 UdpReceiver::UdpReceiver(const std::string& interface,

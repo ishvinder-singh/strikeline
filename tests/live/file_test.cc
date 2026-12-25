@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <cstddef>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,7 +12,9 @@ namespace strikeline {
 namespace {
 
 std::string WriteFile(std::string_view content) {
-  const std::string path = testing::TempDir() + "strikeline_file_test";
+  const std::string path =
+      testing::TempDir() +
+      testing::UnitTest::GetInstance()->current_test_info()->name();
   WriteAll(OpenForWriting(path, OpenMode::kReplace),
            std::as_bytes(std::span(content)));
   return path;

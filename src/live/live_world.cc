@@ -31,10 +31,9 @@ LiveWorld::LiveWorld(const WorldConfig& config, WorldScript script,
       clock_(clock),
       journal_(journal),
       world_(config, std::move(script), 0),
-      state_file_(live.state_file, static_cast<std::uint16_t>(state.epoch + 1)),
+      state_file_(live.state_file, state),
       listener_(MakeAddress(live.order_address,
                             static_cast<std::uint16_t>(live.order_port))) {
-  state_file_.SkipFills(state.kept.fills.size());
   if (state.epoch > 0) {
     world_.exchange().Resume(0, static_cast<std::uint16_t>(state.epoch + 1),
                              kMaker, std::move(state.kept));
@@ -59,7 +58,7 @@ void LiveWorld::Run(const std::atomic<bool>& stop) {
       ServeConnection(id);
     now_ = clock_.Now();
   }
-  state_file_.Save(world_.exchange().kept(kMaker));
+  state_file_.SaveNumbers(world_.exchange().kept(kMaker));
 }
 
 void LiveWorld::DoDueWork() {
@@ -114,8 +113,8 @@ void LiveWorld::ServeConnection(ConnectionId id) {
 
 std::size_t LiveWorld::Send(ConnectionId connection,
                             std::span<const std::byte> bytes) {
-  // A fill must be in the file before anyone can know about it.
-  state_file_.SaveFills(world_.exchange().kept(kMaker));
+  // A fill or session must be in the file before anyone can know about it.
+  state_file_.Save(world_.exchange().kept(kMaker));
   Connection& target = connections_[connection];
   const std::size_t sent = target.socket.Send(bytes);
   target.has_more = sent < bytes.size();

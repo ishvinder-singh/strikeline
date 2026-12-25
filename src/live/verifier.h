@@ -30,7 +30,8 @@ namespace strikeline {
 //   message       the market maker sent no quote that makes no sense, and the
 //                 exchange rejected none of its messages as wrong
 //   delete_all    no quote rested between a deletion of all and the next quote
-//   trades        the feed showed the trades that the exchange has recorded,
+//   trades        the future's feed showed the trades that the exchange has
+//   recorded,
 //                 and nobody traded with themselves
 //   limit         nobody had more messages accepted than allowed
 //   kill_switch   it acted only for the operator

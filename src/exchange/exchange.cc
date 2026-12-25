@@ -174,7 +174,8 @@ void Exchange::LogOn(TimeNs now, ConnectionId connection,
   const Logon logon = fits ? Load<Logon>(message) : Logon{};
   if (c.participant != kNobody || !fits || logon.version != kProtocolVersion ||
       logon.participant >= participants_.size() ||
-      !participants_[logon.participant].config.may_log_on) {
+      !participants_[logon.participant].config.may_log_on ||
+      logon.last_fill_seq > participants_[logon.participant].kept.last_seq) {
     RejectAndClose(now, connection, Load<MessageHeader>(message).seq,
                    RejectReason::kNotAllowed, sink);
     return;

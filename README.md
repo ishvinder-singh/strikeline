@@ -77,10 +77,10 @@ build/release/apps/sl_world scenarios/live.ini --set live.journal=world.slj
 build/release/apps/sl_maker scenarios/live.ini --set live.journal=maker.slj --set live.wire_log=maker.slw
 ```
 
-One thread of the market maker does all the work between a packet and the answer. It never waits, uses only the system
-calls that receive and send, and allocates no memory after its start. A second thread writes the journal and a log of
-everything that the first one received and sent. Ctrl-C deletes all quotes, waits for the confirmation and ends the
-program. Then
+One thread of the market maker does all the work between a packet and the answer. It never waits and allocates no memory
+after its start, and while it is connected, it uses only the system calls that receive and send. A second thread writes
+the journal and a log of everything that the first one received and sent. Ctrl-C deletes all quotes, waits up to 100 ms
+for the confirmation and ends the program. Then
 
 ```
 build/release/apps/sl_verify --world world.slj --maker maker.slj --wire-log maker.slw
@@ -90,8 +90,12 @@ compares the files: the market maker's book with the exchange's snapshots, its f
 trades, and the message limit. It also gives the logged input to a new market maker, which must send the same messages,
 byte for byte.
 
+With `--set live.state_file=FILE`, the exchange still knows the fills after a restart. Without it, a market maker that has
+traded before the restart is refused and stops, because its positions would be wrong.
+
 `tests/e2e/run.sh` runs both programs in two network namespaces, joined by a virtual cable. The tests lose, repeat and
-reorder packets, kill either program with `kill -9` and start it again, and count the system calls. They need root:
+reorder packets, cut the cable for 11 s, fill the disk, kill either program with `kill -9` and start it again, and count
+the system calls. They need root:
 
 ```
 docker run --rm --privileged -v "$PWD:/source:ro" strikeline-dev tests/e2e/run.sh

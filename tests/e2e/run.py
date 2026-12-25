@@ -9,6 +9,7 @@ Needs Linux and root. Without --tests, all tests run, and "soak" only with --soa
 import argparse
 import collections
 import json
+import resource
 import signal
 import subprocess
 import sys
@@ -29,9 +30,10 @@ FILL = 72
 WORLD_ADDRESS = "10.77.0.1"
 MAKER_ADDRESS = "10.77.0.2"
 # The processor of each thread. Needs four, one of them for everything else.
-HOT_CPU = 1
-CPUS = [f"live.cpu_hot={HOT_CPU}", "live.cpu_record=2", "live.cpu_world=3"]
+HOT_CPU, RECORD_CPU, WORLD_CPU = 1, 2, 3
+CPUS = [f"live.cpu_hot={HOT_CPU}", f"live.cpu_record={RECORD_CPU}", f"live.cpu_world={WORLD_CPU}"]
 PAUSE = 1  # seconds without a world, when it starts again
+STATE_ENTRY = 72  # bytes in the exchange's state file
 # 500 moves per second, so that 5% loss on each line hits some packets twice.
 BUSY = ["world.move_rate=500", "exchange.throttle_limit=10000"]
 
@@ -65,6 +67,13 @@ class Network:
         command(f"{tc} qdisc add dev cable parent 1:4 handle 40: netem delay 200us reorder 99% loss 5% duplicate 0.5%")
         command(f"{tc} filter add dev cable parent 1: protocol ip u32 match ip protocol 17 0xff flowid 1:4")
 
+    def cut(self, seconds):
+        """Nothing gets through, and neither side is told."""
+        for name in ("sl_world", "sl_maker"):
+            command(f"tc -n {name} qdisc add dev cable root netem loss 100%")
+        time.sleep(seconds)
+        for name in ("sl_world", "sl_maker"):
+            command(f"tc -n {name} qdisc del dev cable root")
 
     def limit_send_buffer(self, size):
         words = f"ip netns exec sl_maker sysctl -qw net.ipv4.tcp_wmem=4096\t{size}\t{size}"
@@ -90,7 +99,7 @@ class Run:
             process.kill()
             process.wait()
 
-    def _start(self, program, settings):
+    def _start(self, program, settings, prepare=None):
         number = len(self.files[program]) + 1
         journal = self.directory / f"{program}{number}.slj"
         self.files[program].append(journal)
@@ -101,14 +110,13 @@ class Run:
         words += [str(ROOT / "scenarios/live.ini")]
         words += [word for argument in arguments for word in ("--set", argument)]
         with (self.directory / f"{program}{number}.txt").open("w") as output:
-            process = subprocess.Popen(words, stdout=output, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(words, stdout=output, stderr=subprocess.STDOUT, preexec_fn=prepare)
         self.processes.append(process)
         return process
 
-    def start_world(self, seconds):
-        return self._start(
-            "world", [f"world.duration={seconds}s", f"live.state_file={self.directory / 'state'}"]
-        )
+    def start_world(self, seconds, *settings, prepare=None):
+        state = f"live.state_file={self.directory / 'state'}"
+        return self._start("world", [f"world.duration={seconds}s", state, *settings], prepare)
 
     def start_maker(self):
         wire_log = self.directory / f"maker{len(self.files['maker']) + 1}.slw"
@@ -146,6 +154,15 @@ def check_activity(found):
     for name in ("trades", "hedges", "mass_quotes", "audits", "replayed_messages"):
         check(found[name] > 0, f"no {name}")
     check(found["killed_processes"] == 0, "a process has not ended in order")
+    check(found["packets_dropped"] == 0, "the hot thread was too slow for the feed")
+
+
+def fills_of(records):
+    """What the exchange has told the market maker, by number."""
+    fills = [r.fields for r in records if r.name == "ResponseReceived" and r.fields["message_type"] == FILL]
+    numbers = [fill["seq"] for fill in fills]
+    check(numbers == sorted(set(numbers)), "a fill came twice or in the wrong order")
+    return {fill["seq"]: fill for fill in fills}
 
 
 def status_of(process, key):
@@ -155,7 +172,8 @@ def status_of(process, key):
 
 
 def kernel_loopback(run, network):
-    world = run.start_world(32)
+    # The world does not need to know the market maker's limit.
+    world = run.start_world(32, "maker.max_position=1", "maker.quote_size=1")
     maker = run.start_maker()
     time.sleep(30)
     # The numbers of a process are those of its main thread, which is the hot one.
@@ -265,8 +283,87 @@ def world_crash(run, network):
     stop(world)
     check_return(run)
     [records] = run.journals("maker")
-    fills = [r.fields["seq"] for r in records if r.name == "ResponseReceived" and r.fields["message_type"] == FILL]
-    check(len(fills) > 0 and fills == sorted(set(fills)), "a fill came twice or in the wrong order")
+    check(len(fills_of(records)) > 0, "it has not traded")
+
+
+def restart_both(run, network):
+    """The new market maker learns its positions from the new exchange, which has them from its state file."""
+    run.settings = BUSY
+    for _ in range(2):
+        world = run.start_world(20)
+        maker = run.start_maker()
+        time.sleep(3)
+        stop(maker)
+        stop(world)
+    check_activity(run.verify())
+    first, second = map(fills_of, run.journals("maker"))
+    check(len(first) > 0, "the first market maker has not traded")
+    check(first.items() <= second.items(), "the second one has not heard of all fills")
+
+
+def full_disk(run, network):
+    """There is no room for the fifth fill in the state file, so nobody may hear of it. The rest of the file must be of
+    use to all later processes, although it ends within an entry."""
+    run.settings = BUSY
+    room = 6 * STATE_ENTRY + 60  # epoch, session and four fills
+    limit = lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (room, room))  # noqa: E731
+    world = run.start_world(20, "live.journal=", prepare=limit)
+    maker = run.start_maker()
+    check(world.wait(timeout=15) != 0, "the first world has not failed")
+    check((run.directory / "state").stat().st_size == room, "the state file has no partial entry")
+    time.sleep(PAUSE)
+    for _ in range(2):
+        world = run.start_world(20)
+        time.sleep(3)
+        stop(world)
+        time.sleep(PAUSE)
+    stop(maker)
+    world = run.start_world(20)
+    maker = run.start_maker()
+    time.sleep(2)
+    stop(maker)
+    stop(world)
+    first, second = run.journals("maker")
+    offline = [r.time for r in first if r.name == "MakerStateChange" and r.fields["state"] == OFFLINE][1]
+    check(len(fills_of(r for r in first if r.time <= offline)) == 4, "a fill was sent that is not in the file")
+    check(len(fills_of(first)) > 4, "it has not traded with the later worlds")
+    check(fills_of(first).items() <= fills_of(second).items(), "the exchange has lost fills")
+
+
+def world_forgets(run, network):
+    """Without a state file, a new exchange numbers its fills from 1. The market maker would take them for old ones, so
+    it must not trade there."""
+    run.settings = BUSY
+    world = run.start_world(20, "live.state_file=")
+    maker = run.start_maker()
+    time.sleep(3)
+    stop(world)
+    world = run.start_world(20, "live.state_file=")
+    check(maker.wait(timeout=5) == 1, "the kill switch has not acted")
+    stop(world)
+    [records] = run.journals("maker")
+    check(len(fills_of(records)) > 0, "it has not traded")
+
+
+def network_outage(run, network):
+    """The kernel repeats the start of a connection after 1, 2, 4 and 8 s. The market maker must be faster."""
+    outage = 11
+    world = run.start_world(30)
+    maker = run.start_maker()
+    time.sleep(2)
+    network.cut(outage)
+    time.sleep(3)
+    stop(maker)
+    stop(world)
+    [records] = run.journals("maker")
+    states = [(record.time, record.fields["state"]) for record in records if record.name == "MakerStateChange"]
+    offline = next(time for time, state in states[1:] if state == OFFLINE)
+    back = next((time for time, state in states if time > offline and state == QUOTING), None)
+    check(back is not None, "it does not quote again")
+    away = (back - offline) / 1e9
+    print(f"    offline for {away:.2f} s")
+    # It takes 3 s to notice that the exchange is silent.
+    check(outage - 4 < away < outage - 3 + 1, "it came back too late")
 
 
 def tiny_send_buffer(run, network):
@@ -332,6 +429,18 @@ def hot_thread_syscalls(run, network):
     check(calls.get("sendto", 0) > 0, "it has sent nothing")
 
 
+def latency_measurement(run, network):
+    """analysis/latency.py works. Its numbers mean nothing here."""
+    result = run.directory / "latency.json"
+    script = [sys.executable, str(ROOT / "analysis/latency.py"), str(run.build)]
+    options = ["--cpus", f"{HOT_CPU},{RECORD_CPU},{WORLD_CPU}", "--runs", "1", "--seconds", "5"]
+    subprocess.run([*script, *options, "--output", str(result)], check=True, stdout=subprocess.DEVNULL)
+    [measured] = json.loads(result.read_text())["runs"]
+    print(f"    {measured['reactions']} reactions, {measured['unprotected_moves']} moves without one")
+    check(measured["reactions"] > 1000, "too few reactions")
+    check(set(measured["losses"]) == {"world", "maker"}, "a journal has no end")
+
+
 def soak(run, network):
     network.lose_packets()
     run.settings = BUSY
@@ -357,9 +466,14 @@ TESTS = {
         maker_kill,
         world_restart,
         world_crash,
+        restart_both,
+        full_disk,
+        world_forgets,
+        network_outage,
         tiny_send_buffer,
         clean_shutdown,
         hot_thread_syscalls,
+        latency_measurement,
         soak,
     )
 }

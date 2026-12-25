@@ -42,6 +42,9 @@ TEST(Session, FirstMessageMustBeLogon) {
   EXPECT_THAT(answer(Logon{.participant = kAnna, .version = 2}), refused);
   EXPECT_THAT(answer(Logon{.participant = 6}), refused);
   EXPECT_THAT(answer(Logon{.participant = kQuoter}), refused);
+  // This exchange has sent no message with that number, so it must have lost
+  // its memory. The client would take new fills for old ones.
+  EXPECT_THAT(answer(Logon{.participant = kAnna, .last_fill_seq = 1}), refused);
 
   // A logon that is too short.
   const ConnectionId client = market.Open();
