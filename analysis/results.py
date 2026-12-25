@@ -1,0 +1,156 @@
+"""Calculates how well the market maker did, from the journal alone. Uses only the standard library.
+
+  python3 results.py FILE   prints the same numbers as sl_sim --results
+"""
+
+import configparser
+import json
+import math
+import sys
+from pathlib import Path
+
+from journal import Journal
+
+MAKER, TAKERS = 1, 2
+BUY = 0
+DELETE_ALL = 4
+FUTURE_TICK = 50
+
+
+class Options:
+    """The options of a run and their true values."""
+
+    def __init__(self, world):
+        numbers = {key: [float(v) for v in value.split(",")] for key, value in world.items() if is_numbers(value)}
+        self.bumped = world["surface_shape"] == "bumped"
+        self.factor = 1.0
+        self.contracts = []  # strike, years, curve, whether it is a call
+        start, steps = int(world["start_price"]), [int(s) for s in numbers["strike_step"]]
+        centre = (start + steps[0] // 2) // steps[0] * steps[0]
+        half = int(world["strikes"]) // 2
+        for i, (days, step) in enumerate(zip(numbers["expiry_days"], steps, strict=True)):
+            for j in range(-half, half + 1):
+                for is_call in (True, False):
+                    self.contracts.append((centre + j * step, days / 365, numbers[f"surface_{i + 1}"], is_call))
+
+    def values(self, future):
+        """In the order of the IDs, which start at 1."""
+        return [None] + [self._value(future, *contract) for contract in self.contracts]
+
+    def _value(self, future, strike, years, curve, is_call):
+        a, b, rho, m, sigma = curve
+        k = math.log(strike / future)
+        variance = self.factor * (a + b * (rho * (k - m) + math.hypot(k - m, sigma)))
+        if self.bumped:
+            variance = (math.sqrt(variance / years) + 0.01 * math.tanh(k / 0.1)) ** 2 * years
+        deviation = math.sqrt(variance)
+        d1 = -k / deviation + deviation / 2
+        d2 = d1 - deviation
+        if is_call:
+            return future * normal(d1) - strike * normal(d2)
+        return strike * normal(-d2) - future * normal(-d1)
+
+
+def is_numbers(text):
+    try:
+        return bool([float(v) for v in text.split(",")])
+    except ValueError:
+        return False
+
+
+def normal(x):
+    return math.erfc(-x / math.sqrt(2)) / 2
+
+
+def edge(buys, value, price):
+    """What one contract gains."""
+    return value - price if buys else price - value
+
+
+def calculate(journal):
+    config = configparser.ConfigParser()
+    config.read_string(journal.config)
+    options = Options(config["world"])
+    duration = parse_time(config["world"]["duration"])
+    result = dict.fromkeys(
+        ["ordinary_trades", "ordinary_contracts", "ordinary_edge", "sniper_trades", "sniper_contracts", "sniper_edge"], 0
+    )
+    result |= {"hedge_contracts": 0, "hedge_ticks": 0, "duration": duration, "sides": 2 * len(options.contracts)}
+    result |= {"live_time": 0, "good_live_time": 0}
+    future, values = None, None
+    quotes = {}  # (option, whether it buys): price
+    stale = set()
+    episodes, hits, start, is_hit = [], 0, None, False
+    now = 0
+
+    def is_stale(quote):
+        return edge(quote[1], values[quote[0]], quotes[quote]) < 0
+
+    for record in journal:
+        fields = record.fields
+        result["live_time"] += (record.time - now) * len(quotes)
+        result["good_live_time"] += (record.time - now) * (len(quotes) - len(stale))
+        now = record.time
+        if record.name in ("FutureMove", "SurfaceChange"):
+            if record.name == "FutureMove":
+                future = fields["new_value"]
+            else:
+                options.factor = fields["factor"]
+            if future is not None:
+                values = options.values(future)
+            stale = {quote for quote in quotes if is_stale(quote)}
+        elif record.name == "QuoteChange" and fields["participant"] == MAKER:
+            quote = (fields["instrument"], fields["side"] == BUY)
+            quotes.pop(quote, None)
+            stale.discard(quote)
+            if fields["order_id"] != 0:
+                quotes[quote] = fields["price"]
+                if is_stale(quote):
+                    stale.add(quote)
+        elif record.name in ("ProtectionActed", "ConnectionChange", "EpochStarted") or (
+            record.name == "RequestHandled"
+            and (fields["participant"], fields["message_type"], fields["reject_reason"]) == (MAKER, DELETE_ALL, 0)
+        ):
+            quotes.clear()
+            stale.clear()
+        elif record.name == "MatchMade":
+            aggressor_buys, qty, price = fields["incoming_side"] == BUY, fields["qty"], fields["price"]
+            if fields["incoming_participant"] == MAKER:
+                result["hedge_contracts"] += qty
+                result["hedge_ticks"] -= edge(aggressor_buys, future, price) / FUTURE_TICK * qty
+            elif fields["resting_participant"] == MAKER:
+                kind = "ordinary" if fields["incoming_participant"] == TAKERS else "sniper"
+                result[f"{kind}_trades"] += 1
+                result[f"{kind}_contracts"] += qty
+                result[f"{kind}_edge"] += edge(not aggressor_buys, values[fields["instrument"]], price) * qty
+                is_hit |= kind == "sniper"
+        if stale and start is None:
+            start, is_hit = now, False
+        elif not stale and start is not None:
+            episodes.append(now - start)
+            hits += is_hit
+            start = None
+    result["live_time"] += (duration - now) * len(quotes)
+    result["good_live_time"] += (duration - now) * (len(quotes) - len(stale))
+    if start is not None:
+        episodes.append(duration - start)
+        hits += is_hit
+
+    episodes.sort()
+    result |= {"stale_time": sum(episodes), "episodes": len(episodes), "hit_episodes": hits}
+    for name, percent in (("median_episode", 50), ("p99_episode", 99), ("longest_episode", 100)):
+        # The smallest length that at least this share does not exceed.
+        result[name] = episodes[(len(episodes) * percent + 99) // 100 - 1] if episodes else 0
+    return result
+
+
+def parse_time(text):
+    """Like "60s" or "310ms", in nanoseconds."""
+    for unit, factor in (("ns", 1), ("us", 10**3), ("ms", 10**6), ("s", 10**9)):
+        if text.endswith(unit):
+            return int(text.removesuffix(unit)) * factor
+    raise ValueError(f"not a time: {text}")
+
+
+if __name__ == "__main__":
+    print(json.dumps(calculate(Journal(Path(sys.argv[1]).read_bytes()))))

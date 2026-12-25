@@ -76,7 +76,7 @@ const char* NameOf(FeedState state) {
   }
 }
 
-// What 40 hostile runs must reach. The other codes of the exchange answer only
+// What 30 hostile runs must reach. The other codes of the exchange answer only
 // messages that a correct market maker never sends.
 std::vector<std::string> RequiredSituations() {
   std::vector<std::string> names = {

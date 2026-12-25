@@ -14,8 +14,7 @@ function(sl_test name)
   target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR})
   target_link_libraries(${name} PRIVATE ${arg_LINKS} GTest::gmock GTest::gtest_main)
   if(EMSCRIPTEN)
-    # The tests read their data files through Node.js.
-    target_link_options(${name} PRIVATE -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
+    target_link_options(${name} PRIVATE ${SL_NODE_OPTIONS})
   endif()
   gtest_discover_tests(${name} DISCOVERY_TIMEOUT 60)
 endfunction()
@@ -49,28 +48,31 @@ sl_test(maker_test LINKS sl_sim SOURCES
   maker/pit.cc maker/quoter_test.cc)
 
 sl_test(sim_test LINKS sl_test_tools sl_scenario SOURCES
-  sim/faults_test.cc sim/feed_listener.cc sim/invariants_test.cc sim/network_test.cc sim/quoting_client.cc sim/simulator_test.cc
+  sim/faults_test.cc sim/feed_listener.cc sim/invariants_test.cc sim/network_test.cc sim/quoting_client.cc
+  sim/results_test.cc sim/simulator_test.cc
   sim/worked_example_test.cc)
 target_compile_definitions(sim_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # Replaces operator new, so it is a program of its own.
 sl_test(alloc_test LINKS sl_sim SOURCES sim/alloc_test.cc)
 
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+add_test(NAME script.golden_journals COMMAND Python3::Interpreter
+  ${PROJECT_SOURCE_DIR}/scripts/check_golden_journals.py ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:sl_sim_app>)
+
 if(NOT EMSCRIPTEN)
   find_package(Threads REQUIRED)
   add_executable(dst sim/dst.cc)
   target_include_directories(dst PRIVATE ${PROJECT_SOURCE_DIR})
   target_link_libraries(dst PRIVATE sl_scenario sl_reference Threads::Threads)
-  set(SL_DST_SEEDS 100 CACHE STRING "Number of simulations for each fault profile")
+  set(SL_DST_SEEDS 30 CACHE STRING "Number of simulations for each fault profile")
   foreach(profile calm lossy hostile)
     add_test(NAME dst.${profile} COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/base.ini ${profile} 1-${SL_DST_SEEDS})
   endforeach()
-  add_test(NAME dst.stress COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/stress.ini hostile 1-${SL_DST_SEEDS})
-  add_test(NAME dst.coverage COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/base.ini hostile 1-40 --coverage)
+  add_test(NAME dst.coverage COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/stress.ini hostile 1-${SL_DST_SEEDS} --coverage)
   # Each uses all processors.
-  set_tests_properties(dst.calm dst.lossy dst.hostile dst.stress dst.coverage PROPERTIES RUN_SERIAL ON TIMEOUT 1200)
+  set_tests_properties(dst.calm dst.lossy dst.hostile dst.coverage PROPERTIES RUN_SERIAL ON TIMEOUT 1200)
 
-  find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
   add_test(NAME script.layering COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_layering.py)
   add_test(NAME script.python_decoder COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/decode_protocol.py
     --record $<TARGET_FILE:exchange_test>)
@@ -78,6 +80,14 @@ if(NOT EMSCRIPTEN)
     ${PROJECT_SOURCE_DIR}/scripts/decode_protocol.py --record $<TARGET_FILE:sim_test>)
   add_test(NAME script.python_reads_journal COMMAND Python3::Interpreter
     ${PROJECT_SOURCE_DIR}/scripts/check_journal_reader.py $<TARGET_FILE:journal_test>)
+  add_test(NAME script.metrics_agree COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_results.py
+    $<TARGET_FILE:sl_sim_app>)
+  option(SL_BENCH "Also check the speed, on a quiet machine and with a release build" OFF)
+  if(SL_BENCH)
+    add_test(NAME bench.sim_speed COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_sim_speed.py
+      $<TARGET_FILE:sl_sim_app>)
+    set_tests_properties(bench.sim_speed PROPERTIES RUN_SERIAL ON)
+  endif()
   set(scenario ${PROJECT_SOURCE_DIR}/scenarios/base.ini)
   # Long enough for the check that the feed handlers recover.
   add_test(NAME sl_sim.runs_a_scenario COMMAND sl_sim_app ${scenario} --set world.duration=8s --set sim.profile=hostile

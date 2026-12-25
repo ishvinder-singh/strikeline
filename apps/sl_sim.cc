@@ -22,6 +22,7 @@
 #include "sim/faults.h"
 #include "sim/invariants.h"
 #include "sim/maker_client.h"
+#include "sim/results.h"
 #include "sim/sim_config.h"
 #include "sim/simulator.h"
 #include "tests/reference/reference_oracle.h"
@@ -32,12 +33,15 @@ namespace {
 
 constexpr std::string_view kUsage =
     R"(sl_sim SCENARIO [--set SECTION.KEY=VALUE]... [--seeds FIRST-LAST] [--draw]
-       [--shrink]
+       [--shrink] [--results]
 
   --set     replaces a value of the scenario file
   --seeds   runs the scenario once with each of these seeds
   --draw    each seed also draws the policy, the limits and the delays
   --shrink  if a run fails, looks for the faults that it needs to fail
+  --results prints one line of JSON per run: the seed, the hash of the journal
+            and how the market maker did. The books are not compared with those
+            of the second exchange.
 
 Paths are relative to the current directory. The exit status is 1 if a run
 violates an invariant and 2 if it cannot start.
@@ -49,6 +53,7 @@ struct Options {
   std::optional<SeedRange> seeds;  // instead of the seed of the scenario
   bool draw = false;
   bool shrink = false;
+  bool results = false;
 };
 
 Options ReadOptions(std::span<char* const> arguments) {
@@ -68,6 +73,8 @@ Options ReadOptions(std::span<char* const> arguments) {
       options.draw = true;
     } else if (argument == "--shrink") {
       options.shrink = true;
+    } else if (argument == "--results") {
+      options.results = true;
     } else if (argument.starts_with("--") || !options.scenario.empty()) {
       throw UserError(std::string(kUsage));
     } else {
@@ -81,10 +88,11 @@ Options ReadOptions(std::span<char* const> arguments) {
 // A finished run.
 class Run {
  public:
-  explicit Run(const SimInput& input)
+  // Comparing the books with those of the second exchange takes time.
+  Run(const SimInput& input, bool compares_books)
       : client_(input.config),
         oracle_(MakeExchangeConfig(input.config.world)),
-        simulator_(input, client_, &oracle_) {
+        simulator_(input, client_, compares_books ? &oracle_ : nullptr) {
     simulator_.Run();
   }
 
@@ -122,7 +130,7 @@ void PrintShorterList(const SimInput& input, const std::string& violated) {
       ShrinkFaults(input.faults, [&](const std::vector<Fault>& faults) {
         SimInput shorter = input;
         shorter.faults = faults;
-        return Run(shorter).violated() == violated;
+        return Run(shorter, true).violated() == violated;
       });
   std::cout << "  " << needed.size() << " of " << input.faults.size()
             << " faults are needed:\n";
@@ -130,11 +138,33 @@ void PrintShorterList(const SimInput& input, const std::string& violated) {
     std::cout << "    " << Describe(fault) << "\n";
 }
 
-// Returns whether every invariant held.
+void WriteJournal(const std::string& path, std::span<const std::byte> bytes) {
+  if (path.empty()) return;
+  std::ofstream file(path, std::ios::binary);
+  file.write(reinterpret_cast<const char*>(bytes.data()),
+             static_cast<std::streamsize>(bytes.size()));
+  if (!file.flush()) throw UserError("cannot write " + path);
+}
+
+// These return whether every invariant held.
+
+bool PrintResults(const SimInput& input) {
+  const Run run(input, false);
+  const std::span<const std::byte> bytes = run.simulator().journal();
+  const auto journal = JournalReader::Open(bytes);
+  if (!journal) throw std::logic_error("the journal of the run is damaged");
+  std::cout << "{\"seed\": " << input.config.world.seed << ", \"hash\": \""
+            << HashJournal(bytes) << "\", \"violated\": \"" << run.violated()
+            << "\", \"results\": "
+            << ToJson(ComputeResults(input.config, *journal)) << "}\n";
+  WriteJournal(input.config.journal, bytes);
+  return run.violated().empty();
+}
+
 bool RunOnce(const SimInput& input, bool shrink, bool summary) {
   // First, so that a crash names its seed too.
   std::cout << "seed " << input.config.world.seed << ": " << std::flush;
-  const Run run(input);
+  const Run run(input, true);
   const auto& violation = run.simulator().violation();
   const std::span<const std::byte> bytes = run.simulator().journal();
   const auto journal = JournalReader::Open(bytes);
@@ -144,12 +174,7 @@ bool RunOnce(const SimInput& input, bool shrink, bool summary) {
             << run.simulator().invariants().digests_checked()
             << " client books checked, hash " << HashJournal(bytes) << "\n";
   if (summary) PrintSummary(*journal);
-  if (const std::string& path = input.config.journal; !path.empty()) {
-    std::ofstream file(path, std::ios::binary);
-    file.write(reinterpret_cast<const char*>(bytes.data()),
-               static_cast<std::streamsize>(bytes.size()));
-    if (!file.flush()) throw UserError("cannot write " + path);
-  }
+  WriteJournal(input.config.journal, bytes);
   if (!violation) return true;
   PrintViolation(*violation, *journal);
   if (shrink) PrintShorterList(input, violation->invariant);
@@ -175,9 +200,12 @@ int Main(std::span<char* const> arguments) {
           DrawFaults(input.config.profile, static_cast<std::uint64_t>(seed),
                      input.config.world.duration);
     }
-    if (!RunOnce(input, options.shrink, first == last)) ++failed;
+    const bool is_good = options.results
+                             ? PrintResults(input)
+                             : RunOnce(input, options.shrink, first == last);
+    if (!is_good) ++failed;
   }
-  if (first < last) {
+  if (first < last && !options.results) {
     std::cout << failed << " of " << last - first + 1 << " runs failed\n";
   }
   return failed == 0 ? 0 : 1;

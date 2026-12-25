@@ -8,7 +8,6 @@ COMPILER is a Clang with libFuzzer. The bugs are planted in a copy of the source
 import shutil
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +29,11 @@ class Mutation:
 
 def gtest(program, name):
     return f"tests/{program}", (f"--gtest_filter={name}",)
+
+
+def simulate(scenario):
+    """Runs in the source directory of the copy."""
+    return "tests/dst", (f"scenarios/{scenario}.ini", "hostile", "1-16")
 
 
 def fuzz(name):
@@ -73,6 +77,55 @@ MUTATIONS = {
         "start.other > IndexOf(Side::kAsk) + 1",
         *fuzz("feed_packet"),
     ),
+    "throttled_quote_counts_as_deleted": Mutation(
+        "src/maker/order_state.cc",
+        "  if (answered == MessageType::kNewOrder) hedge_ = {};\n  Forget();\n  return true;",
+        "  if (answered == MessageType::kNewOrder) hedge_ = {};\n  Forget();\n"
+        "  for (QuoteSide& side : sides_) side.acknowledged = {};\n  return true;",
+        *simulate("stress"),
+    ),
+    "worst_case_ignores_changes_in_flight": Mutation(
+        "src/maker/order_state.cc",
+        "  for (std::size_t i = 0; i < s.change_count; ++i)\n    qty += s.changes[i].quote.qty;\n  return positions_",
+        "  return positions_",
+        *simulate("stress"),
+    ),
+    "resent_fill_counts_twice": Mutation(
+        "src/maker/order_state.cc",
+        "  if (is_resent) return was_missing;",
+        "  if (is_resent) positions_[message.instrument] *= 2;\n  if (is_resent) return was_missing;",
+        *simulate("stress"),
+    ),
+    "hedge_uses_the_reserved_message": Mutation(
+        "src/maker/hot_path.h",
+        "  if (budget_.Available(now) < 2) {",
+        "  if (budget_.Available(now) < 1) {",
+        *simulate("stress"),
+    ),
+    "quotes_before_all_missed_fills": Mutation(
+        "src/maker/hot_path.h",
+        "is_logged_on_ && !is_closing_ && orders_.position_is_certain() &&",
+        "is_logged_on_ && !is_closing_ &&",
+        *simulate("stress"),
+    ),
+    "policy_runs_while_the_feed_is_blind": Mutation(
+        "src/maker/hot_path.h",
+        "if (state() == MakerState::kQuoting && SeesMarket()) RunPolicy(now, sink);",
+        "if (state() == MakerState::kQuoting) RunPolicy(now, sink);",
+        *gtest("maker_test", "Quoter.PullsQuotesAfterGrace"),
+    ),
+    "crossing_quote_is_sent_again_at_once": Mutation(
+        "src/maker/hot_path.cc",
+        "    quoter_.OnRejected(now, side);",
+        "    static_cast<void>(side);",
+        *gtest("maker_test", "Quoter.WaitsAfterTheExchangeRejectsASide"),
+    ),
+    "repeated_deletion_is_dropped_when_sight_returns": Mutation(
+        "src/maker/hot_path.cc",
+        "  blindness_is_done_ = false;\n  has_sight_ = true;",
+        "  blindness_is_done_ = false;\n  delete_again_at_ = kNever;\n  has_sight_ = true;",
+        *gtest("maker_test", "Budget.DeleteAllIsRepeated"),
+    ),
 }
 
 
@@ -82,7 +135,7 @@ def build(mutations):
 
 
 def test_passes(mutation):
-    return subprocess.run([BUILD / mutation.target, *mutation.arguments], capture_output=True).returncode == 0
+    return subprocess.run([BUILD / mutation.target, *mutation.arguments], cwd=SOURCE, capture_output=True).returncode == 0
 
 
 def main():
@@ -91,7 +144,7 @@ def main():
     SOURCE.mkdir(parents=True)
     for part in ("CMakeLists.txt", "CMakePresets.json"):
         shutil.copy2(ROOT / part, SOURCE)
-    for part in ("apps", "cmake", "docs", "fuzz", "scripts", "src", "tests"):
+    for part in ("apps", "cmake", "docs", "fuzz", "scenarios", "scripts", "src", "tests"):
         # New timestamps: the build must not keep objects with the bug of an earlier run.
         shutil.copytree(ROOT / part, SOURCE / part, copy_function=shutil.copyfile)
     # A bug may cause a warning, such as an unused parameter, but it must compile.
@@ -101,10 +154,10 @@ def main():
 
     chosen = [MUTATIONS[name] for name in names]
     build(chosen)
-    with ThreadPoolExecutor() as pool:
-        for name, passes in zip(names, pool.map(test_passes, chosen)):
-            if not passes:
-                sys.exit(f"{name}: the test fails without the bug")
+    # Several bugs can share a test. One after another, because some tests use all processors.
+    for mutation in {(m.target, m.arguments): m for m in chosen}.values():
+        if not test_passes(mutation):
+            sys.exit(f"{mutation.target} {' '.join(mutation.arguments)} fails without a bug")
 
     missed = 0
     for name, mutation in zip(names, chosen):

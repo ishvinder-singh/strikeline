@@ -21,6 +21,7 @@
 #include "protocol/wire.h"
 #include "sim/invariants.h"
 #include "sim/maker_client.h"
+#include "sim/results.h"
 #include "sim/sim_client.h"
 #include "sim/simulator.h"
 #include "tests/reference/reference_oracle.h"
@@ -29,6 +30,7 @@
 namespace strikeline {
 namespace {
 
+using testing::ElementsAre;
 using testing::ElementsAreArray;
 
 // Keeps the bytes of a market maker.
@@ -262,6 +264,14 @@ TEST(Sim, WorkedExample) {
             0x37574ac0a3915785u);
   EXPECT_EQ(simulator.world().exchange().book(Product::kOptions).Digest(),
             0x00b3f85e5a1b6557u);
+
+  const auto journal = JournalReader::Open(simulator.journal());
+  ASSERT_TRUE(journal);
+  const MakerResults results = ComputeResults(input.config, *journal);
+  EXPECT_NEAR(results.ordinary_edge, -437.74, 0.005);
+  EXPECT_NEAR(results.sniper_edge, -4426.26, 0.005);
+  EXPECT_THAT(results.episodes, ElementsAre(27'500, 1'222'500));
+  EXPECT_EQ(results.hit_episodes, 1);
 
   // Bytes
   ASSERT_GE(client.sent.size(), 4u);

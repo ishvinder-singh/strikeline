@@ -24,4 +24,4 @@ sl_library(maker LINKS sl_base sl_protocol sl_book sl_feed sl_pricing sl_journal
   maker/risk.cc)
 sl_library(sim LINKS sl_base sl_protocol sl_book sl_exchange sl_feed sl_pricing sl_journal sl_maker sl_world SOURCES
   sim/faults.cc sim/invariants.cc sim/maker_client.cc
-  sim/maker_invariants.cc sim/network.cc sim/sim_config.cc sim/simulator.cc)
+  sim/maker_invariants.cc sim/network.cc sim/results.cc sim/sim_config.cc sim/simulator.cc)
