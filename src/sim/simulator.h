@@ -1,6 +1,7 @@
 #ifndef STRIKELINE_SIM_SIMULATOR_H_
 #define STRIKELINE_SIM_SIMULATOR_H_
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -18,9 +19,11 @@
 #include "exchange/exchange_sink.h"
 #include "journal/journal.h"
 #include "journal/records.h"
+#include "pricing/vol_surface.h"
 #include "protocol/feed_messages.h"
 #include "sim/faults.h"
 #include "sim/invariants.h"
+#include "sim/maker_invariants.h"
 #include "sim/network.h"
 #include "sim/sim_client.h"
 #include "sim/sim_config.h"
@@ -58,7 +61,10 @@ class Simulator final : private ExchangeSink, private ClientSink {
   void Run();
 
   [[nodiscard]] const std::optional<Violation>& violation() const {
-    return invariants_.violation();
+    // Another client may do what a market maker must not.
+    const bool is_general =
+        invariants_.violation() || client_.maker() == nullptr;
+    return is_general ? invariants_.violation() : maker_invariants_.violation();
   }
   [[nodiscard]] const Invariants& invariants() const { return invariants_; }
   [[nodiscard]] const World& world() const { return world_; }
@@ -78,6 +84,7 @@ class Simulator final : private ExchangeSink, private ClientSink {
     kPacket,       // reaches the client
     kClientBytes,  // reach the client
     kClientEnd,    // the client learns that its connection has ended
+    kSurface,      // reaches the client
     kDeparture,    // a message leaves the client
     kClientClose,  // the client ends its connection
     kConnected,
@@ -109,7 +116,13 @@ class Simulator final : private ExchangeSink, private ClientSink {
     bool cut = false;  // nothing new gets through
   };
 
-  [[nodiscard]] bool HadTimeToRecover() const;
+  // How long after the last harm the client's books must be complete, or
+  // nothing if this cannot be said.
+  [[nodiscard]] std::optional<TimeNs> TimeToRecover() const;
+  [[nodiscard]] TimeNs last_harm() const {
+    return std::max(network_.last_harm(), last_harm_);
+  }
+  void CheckMaker();
 
   // Events
   void Push(Event event);
@@ -121,6 +134,8 @@ class Simulator final : private ExchangeSink, private ClientSink {
   void RunClient();
   void HandClientInput(const Event& input);
   void RestartClient();
+  // The one that the client may know, or null.
+  [[nodiscard]] std::optional<VolSurface> SurfaceForClient() const;
   std::size_t StoreBytes(std::span<const std::byte> bytes);
   // Sends bytes over a connection, `type` says to which end.
   void SendBytes(EventType type, ConnectionId connection,
@@ -161,6 +176,7 @@ class Simulator final : private ExchangeSink, private ClientSink {
   TimeNs now_ = 0;
   JournalWriter journal_;
   Invariants invariants_;
+  MakerInvariants maker_invariants_;
   Network network_;
   World world_;
 
@@ -184,7 +200,9 @@ class Simulator final : private ExchangeSink, private ClientSink {
   std::optional<ConnectionId> logged_on_;  // as the exchange sees it
   TimeNs connect_time_ = kNever;           // when the client does that next
   std::size_t cut_after_ = 0;              // so many bytes, or 0: no cut
-  TimeNs last_restart_ = 0;  // of either side, or the end of a pause
+  // The last restart of either side, cut of the connection or end of a pause.
+  TimeNs last_harm_ = 0;
+  TimeNs checked_harm_ = 0;  // that the invariants know
 };
 
 }  // namespace strikeline

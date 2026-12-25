@@ -11,6 +11,8 @@
 #include "base/types.h"
 #include "book/order_book.h"
 #include "journal/records.h"
+#include "maker/hot_path.h"
+#include "pricing/vol_surface.h"
 #include "protocol/feed_messages.h"
 
 namespace strikeline {
@@ -57,6 +59,10 @@ class SimClient {
   virtual void OnTimer(TimeNs now, ClientSink& sink) = 0;
   [[nodiscard]] virtual TimeNs NextTimer() const = 0;
 
+  // The volatility of all options, if the configuration lets the market maker
+  // know the true one: at the start, and after each change.
+  virtual void OnSurface(TimeNs /*now*/, const VolSurface& /*surface*/,
+                         ClientSink& /*sink*/) {}
   // The process starts again and has lost its memory and its connection.
   virtual void OnRestart(TimeNs now) = 0;
 
@@ -75,6 +81,8 @@ class SimClient {
   };
   [[nodiscard]] virtual std::optional<Belief> BeliefAbout(
       Product channel) const = 0;
+  // The client's market maker, if it has one.
+  [[nodiscard]] virtual const HotPath* maker() const { return nullptr; }
 };
 
 }  // namespace strikeline

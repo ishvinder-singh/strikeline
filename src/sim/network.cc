@@ -51,6 +51,7 @@ void Network::Begin(const Fault& fault) {
       link->stalled_until =
           std::max(link->stalled_until, fault.start + fault.duration);
     }
+    last_harm_ = std::max(last_harm_, fault.start + fault.duration);
     return;
   }
   for (const Product channel : {Product::kFuture, Product::kOptions}) {

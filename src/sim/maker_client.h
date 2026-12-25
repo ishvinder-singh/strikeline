@@ -1,0 +1,59 @@
+#ifndef STRIKELINE_SIM_MAKER_CLIENT_H_
+#define STRIKELINE_SIM_MAKER_CLIENT_H_
+
+#include <cstddef>
+#include <optional>
+#include <span>
+
+#include "base/time.h"
+#include "base/types.h"
+#include "feed/feed_handler.h"
+#include "maker/hot_path.h"
+#include "maker/maker_config.h"
+#include "pricing/contracts.h"
+#include "pricing/vol_surface.h"
+#include "protocol/feed_messages.h"
+#include "sim/sim_client.h"
+#include "sim/sim_config.h"
+
+namespace strikeline {
+
+// The market maker as a client of the simulator. It also keeps the options'
+// book, from which it will take the volatility one day.
+class MakerClient final : public SimClient {
+ public:
+  explicit MakerClient(const SimConfig& config);
+
+  void OnFeedPacket(TimeNs now, Product channel, FeedStream stream,
+                    std::span<const std::byte> packet,
+                    ClientSink& sink) override;
+  void OnTimer(TimeNs now, ClientSink& sink) override;
+  [[nodiscard]] TimeNs NextTimer() const override;
+  void OnSurface(TimeNs now, const VolSurface& surface,
+                 ClientSink& sink) override;
+  void OnRestart(TimeNs now) override;
+
+  [[nodiscard]] bool wants_connection() const override {
+    return hot_path_->wants_connection();
+  }
+  void OnConnected(TimeNs now, ClientSink& sink) override;
+  void OnOrderBytes(TimeNs now, std::span<const std::byte> bytes,
+                    ClientSink& sink) override;
+  void OnDisconnected(TimeNs now, ClientSink& sink) override;
+
+  [[nodiscard]] std::optional<Belief> BeliefAbout(
+      Product channel) const override;
+  [[nodiscard]] const HotPath* maker() const override { return &*hot_path_; }
+
+ private:
+  MakerConfig config_;
+  ExchangeRules rules_;
+  Contracts contracts_;
+  // Both have a value from the constructor on. A restart makes new ones.
+  std::optional<HotPath> hot_path_;
+  std::optional<FeedHandler> options_feed_;
+};
+
+}  // namespace strikeline
+
+#endif  // STRIKELINE_SIM_MAKER_CLIENT_H_

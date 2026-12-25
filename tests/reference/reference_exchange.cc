@@ -132,7 +132,7 @@ bool ReferenceExchange::OnQuotes(TimeNs now, ParticipantId participant,
     };
     for (const Wanted& w : wanted) {
       const auto old = QuoteOf(participant, entry.instrument, w.side);
-      if (w.selected && old && !stays(w)) Remove(old->id);
+      if (w.selected && old && !stays(w)) Remove(*old);
     }
     int status = 0;
     for (const Wanted& w : wanted) {
@@ -148,7 +148,7 @@ bool ReferenceExchange::OnQuotes(TimeNs now, ParticipantId participant,
                  old && stays(w)) {
         code = 2;
         if (w.qty < old->qty) {
-          std::ranges::find(orders_, old->id, &Resting::id)->qty = w.qty;
+          SetQty(*old, w.qty);
           Publish(entry.instrument, OrderReduce{.side = w.side,
                                                 .instrument = entry.instrument,
                                                 .order_id = old->id,
@@ -301,9 +301,7 @@ Qty ReferenceExchange::Trade(TimeNs now, const Resting& incoming,
                                           .trade_id = trade,
                                           .price = Price(best.price),
                                           .qty = qty});
-    const auto place = std::ranges::find(orders_, best.id, &Resting::id);
-    place->qty -= qty;
-    if (place->qty == 0) orders_.erase(place);
+    SetQty(best, best.qty - qty);
   }
   return left;
 }
@@ -340,7 +338,7 @@ void ReferenceExchange::ActOnProtection() {
     client.blocked = true;
     client.quote_trades.clear();
     const auto quotes = std::ranges::count_if(
-        orders_, [id = participant](const Resting& order) {
+        Book(Product::kOptions), [id = participant](const Resting& order) {
           return order.participant == id && order.is_quote;
         });
     Tell(participant,
@@ -360,11 +358,11 @@ bool ReferenceExchange::OnDeleteAll(TimeNs now, ParticipantId participant,
          Reject{.request_seq = seq, .reason = RejectReason::kNotAllowed});
     return true;
   }
-  const std::size_t before = orders_.size();
+  const std::size_t before = CountOrders(Product::kOptions);
   RemoveAllOf(participant, true);
-  Tell(participant,
-       Ack{.request_seq = seq,
-           .count = static_cast<std::uint32_t>(before - orders_.size())});
+  Tell(participant, Ack{.request_seq = seq,
+                        .count = static_cast<std::uint32_t>(
+                            before - CountOrders(Product::kOptions))});
   EndTransaction();
   return true;
 }
@@ -440,7 +438,7 @@ void ReferenceExchange::RestoreFuture(TimeNs now) {
     if (!future_prices_.contains(side)) continue;
     const auto order = QuoteOf(kFutureMaker, kFutureId, side);
     if (order && order->qty == 100) continue;
-    if (order) Remove(order->id);
+    if (order) Remove(*order);
     EnterFutureSide(now, side, future_prices_.at(side));
   }
 }
@@ -448,7 +446,7 @@ void ReferenceExchange::RestoreFuture(TimeNs now) {
 // The list of orders
 
 void ReferenceExchange::Rest(const Resting& order) {
-  orders_.push_back(order);
+  orders_[order.instrument].push_back(order);
   Publish(order.instrument, OrderAdd{.side = order.side,
                                      .instrument = order.instrument,
                                      .order_id = order.id,
@@ -456,12 +454,21 @@ void ReferenceExchange::Rest(const Resting& order) {
                                      .qty = order.qty});
 }
 
-void ReferenceExchange::Remove(OrderId id) {
-  const auto place = std::ranges::find(orders_, id, &Resting::id);
-  Publish(place->instrument, OrderDelete{.side = place->side,
-                                         .instrument = place->instrument,
-                                         .order_id = id});
-  orders_.erase(place);
+void ReferenceExchange::Remove(const Resting& order) {
+  Publish(order.instrument, OrderDelete{.side = order.side,
+                                        .instrument = order.instrument,
+                                        .order_id = order.id});
+  SetQty(order, 0);
+}
+
+void ReferenceExchange::SetQty(const Resting& order, Qty qty) {
+  std::vector<Resting>& list = orders_.at(order.instrument);
+  const auto place = std::ranges::find(list, order.id, &Resting::id);
+  if (qty == 0) {
+    list.erase(place);
+  } else {
+    place->qty = qty;
+  }
 }
 
 void ReferenceExchange::RemoveAllOf(ParticipantId participant,
@@ -469,7 +476,7 @@ void ReferenceExchange::RemoveAllOf(ParticipantId participant,
   for (const Product product : {Product::kFuture, Product::kOptions}) {
     for (const Resting& order : Book(product)) {
       if (order.participant == participant && (order.is_quote || !quotes_only))
-        Remove(order.id);
+        Remove(order);
     }
   }
 }
@@ -477,9 +484,9 @@ void ReferenceExchange::RemoveAllOf(ParticipantId participant,
 std::vector<ReferenceExchange::Resting> ReferenceExchange::Book(
     Product product) const {
   std::vector<Resting> book;
-  for (const Resting& order : orders_) {
-    if ((order.instrument == kFutureId) == (product == Product::kFuture))
-      book.push_back(order);
+  for (const auto& [instrument, list] : orders_) {
+    if ((instrument == kFutureId) == (product == Product::kFuture))
+      book.insert(book.end(), list.begin(), list.end());
   }
   // Orders at the same price keep the sequence of the list.
   std::ranges::stable_sort(book, [](const Resting& a, const Resting& b) {
@@ -490,11 +497,22 @@ std::vector<ReferenceExchange::Resting> ReferenceExchange::Book(
   return book;
 }
 
+std::size_t ReferenceExchange::CountOrders(Product product) const {
+  std::size_t count = 0;
+  for (const auto& [instrument, list] : orders_) {
+    if ((instrument == kFutureId) == (product == Product::kFuture))
+      count += list.size();
+  }
+  return count;
+}
+
 std::optional<ReferenceExchange::Resting> ReferenceExchange::Best(
     InstrumentId instrument, Side side) const {
   std::optional<Resting> best;
-  for (const Resting& order : orders_) {
-    if (order.instrument != instrument || order.side != side) continue;
+  const auto found = orders_.find(instrument);
+  if (found == orders_.end()) return best;
+  for (const Resting& order : found->second) {
+    if (order.side != side) continue;
     if (!best || (side == Side::kBid ? order.price > best->price
                                      : order.price < best->price)) {
       best = order;
@@ -505,9 +523,11 @@ std::optional<ReferenceExchange::Resting> ReferenceExchange::Best(
 
 std::optional<ReferenceExchange::Resting> ReferenceExchange::QuoteOf(
     ParticipantId participant, InstrumentId instrument, Side side) const {
-  for (const Resting& order : orders_) {
-    if (order.participant == participant && order.instrument == instrument &&
-        order.side == side && (order.is_quote || participant == kFutureMaker)) {
+  const auto found = orders_.find(instrument);
+  if (found == orders_.end()) return std::nullopt;
+  for (const Resting& order : found->second) {
+    if (order.participant == participant && order.side == side &&
+        (order.is_quote || participant == kFutureMaker)) {
       return order;
     }
   }
@@ -526,16 +546,12 @@ bool ReferenceExchange::Crosses(InstrumentId instrument, Side side,
 
 bool ReferenceExchange::HasRoom(InstrumentId instrument, Side side,
                                 std::int32_t price) const {
-  const auto resting =
-      std::ranges::count_if(orders_, [instrument](const Resting& order) {
-        return (order.instrument == kFutureId) == (instrument == kFutureId);
-      });
-  if (static_cast<std::size_t>(resting) >= config_.max_resting_orders)
-    return false;
+  const Product product = ProductOf(instrument);
+  if (CountOrders(product) >= config_.max_resting_orders) return false;
   std::set<std::int32_t> prices = {price};
-  for (const Resting& order : orders_) {
-    if (order.instrument == instrument && order.side == side)
-      prices.insert(order.price);
+  if (const auto found = orders_.find(instrument); found != orders_.end()) {
+    for (const Resting& order : found->second)
+      if (order.side == side) prices.insert(order.price);
   }
   return prices.size() <= 64;
 }

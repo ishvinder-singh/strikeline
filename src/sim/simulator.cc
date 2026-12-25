@@ -17,6 +17,8 @@
 #include "exchange/exchange_config.h"
 #include "journal/journal.h"
 #include "journal/records.h"
+#include "maker/maker_config.h"
+#include "pricing/vol_surface.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
@@ -73,6 +75,7 @@ Simulator::Simulator(const SimInput& input, SimClient& client,
                input.commit, DescribeInput(input)),
       invariants_(MakeExchangeConfig(input.config.world), oracle,
                   kComparisonInterval),
+      maker_invariants_(input.config),
       network_(input.config),
       world_(input.config.world, input.script, now_, oracle) {
   for (std::size_t i = 0; i < input_.faults.size(); ++i) {
@@ -119,27 +122,47 @@ void Simulator::Run() {
     } else {
       RunClient();
     }
+    CheckMaker();
   }
   if (!violation()) now_ = input_.config.world.duration;
-  if (HadTimeToRecover()) invariants_.OnRecoveryTime(now_, client_);
+  const auto allowed = TimeToRecover();
+  if (allowed && last_harm() + *allowed <= now_)
+    invariants_.OnRecoveryTime(now_, client_);
   invariants_.OnEnd(now_, world_.exchange());
 }
 
-bool Simulator::HadTimeToRecover() const {
+std::optional<TimeNs> Simulator::TimeToRecover() const {
   const SimConfig& config = input_.config;
   const TimeNs snapshots_future = config.world.snapshot_interval_future;
   const TimeNs snapshots_options = config.world.snapshot_interval_options;
   // Without snapshots, a gap may never close.
-  if (snapshots_future == 0 || snapshots_options == 0) return false;
+  if (snapshots_future == 0 || snapshots_options == 0) return std::nullopt;
   // Hardly any random delay is 20 times as long as their mean.
   const TimeNs jitter = 20 * config.delay_jitter;
   const auto [faster, slower] =
       std::minmax({config.delay_line_a, config.delay_line_b});
-  if (slower - faster + jitter > kLargestLag) return false;
-  const TimeNs needed = 3 * kSecond +
-                        2 * std::max(snapshots_future, snapshots_options) +
-                        slower + jitter;
-  return std::max(network_.last_harm(), last_restart_) + needed <= now_;
+  if (slower - faster + jitter > kLargestLag) return std::nullopt;
+  return 3 * kSecond + 2 * std::max(snapshots_future, snapshots_options) +
+         slower + jitter;
+}
+
+void Simulator::CheckMaker() {
+  const HotPath* const maker = client_.maker();
+  if (maker == nullptr) return;
+  const Connection& connection = connections_[connection_];
+  maker_invariants_.Check(now_, *maker, world_.exchange(),
+                          connection.client_open && connection.exchange_open);
+  if (last_harm() > checked_harm_) {
+    checked_harm_ = last_harm();
+    maker_invariants_.OnHarm(checked_harm_);
+  }
+  if (const auto allowed = TimeToRecover()) {
+    maker_invariants_.CheckRecovery(
+        now_, *allowed,
+        client_.BeliefAbout(Product::kFuture).has_value() &&
+            client_.BeliefAbout(Product::kOptions).has_value(),
+        *maker, world_.exchange());
+  }
 }
 
 // Events
@@ -171,6 +194,8 @@ void Simulator::OnEvent(const Event& event) {
     case EventType::kStart: {
       const CoreScope core(true);
       world_.Start(now_, *this);
+      if (const auto surface = SurfaceForClient())
+        client_.OnSurface(now_, *surface, *this);
       break;
     }
     case EventType::kConnect:
@@ -215,13 +240,14 @@ void Simulator::OnFault(const Fault& fault) {
     arrivals_.push_back({.time = now_, .type = EventType::kRestart});
   } else if (fault.type == FaultType::kPause) {
     client_free_ = std::max(client_free_, now_) + fault.duration;
-    last_restart_ = client_free_;
+    last_harm_ = client_free_;
   } else if (fault.type == FaultType::kClientRestart) {
     RestartClient();
   } else if (fault.type == FaultType::kSnapshot) {
     const CoreScope core(true);
     world_.exchange().SendSnapshot(now_, Product::kFuture, *this);
   } else {
+    if (fault.type == FaultType::kStall) maker_invariants_.OnStall();
     network_.Begin(fault);
   }
 }
@@ -275,6 +301,7 @@ void Simulator::HandClientInput(const Event& input) {
       Push({.time = now_,
             .type = EventType::kConnected,
             .connection = connection_});
+      maker_invariants_.OnConnected();
       client_.OnConnected(now_, *this);
       break;
     case EventType::kPacket:
@@ -290,10 +317,21 @@ void Simulator::HandClientInput(const Event& input) {
         client_.OnOrderBytes(now_, buffers_[input.buffer], *this);
       free_buffers_.push_back(input.buffer);
       break;
+    case EventType::kSurface:
+      client_.OnSurface(now_, world_.surface(), *this);
+      break;
     default:
       OnClientEnd(input.connection);
       break;
   }
+}
+
+std::optional<VolSurface> Simulator::SurfaceForClient() const {
+  const SimConfig& config = input_.config;
+  if (config.maker.vol_source == "true") return world_.surface();
+  if (config.maker.vol_source == "fixed")
+    return MakeFixedSurface(config.maker, world_.contracts());
+  return std::nullopt;
 }
 
 void Simulator::ScheduleConnect() {
@@ -321,8 +359,11 @@ void Simulator::RestartClient() {
     SendEnd(EventType::kExchangeEnd, connection_);
   ScheduleConnect();
   client_.OnRestart(now_);
+  if (const auto surface = SurfaceForClient())
+    client_.OnSurface(now_, *surface, *this);
   invariants_.OnClientRestart();
-  last_restart_ = now_;
+  maker_invariants_.OnRestart();
+  last_harm_ = now_;
 }
 
 void Simulator::SendBytes(EventType type, ConnectionId connection,
@@ -342,6 +383,7 @@ void Simulator::SendBytes(EventType type, ConnectionId connection,
         .connection = connection,
         .buffer = StoreBytes(bytes)});
   if (c.cut) {
+    last_harm_ = now_;
     SendEnd(EventType::kExchangeEnd, connection);
     SendEnd(EventType::kClientEnd, connection);
   }
@@ -394,9 +436,16 @@ void Simulator::DoWork(Work work) {
       if (oracle_ != nullptr) oracle_->OnRelease(now_);
       world_.exchange().ReleaseDeferred(now_, *this);
       break;
-    case Work::kWorld:
+    case Work::kWorld: {
+      const double factor = world_.surface().factor;
       world_.OnTimer(now_, *this);
+      if (world_.surface().factor != factor &&
+          input_.config.maker.vol_source == "true") {
+        const CoreScope simulator(false);
+        client_inputs_.push_back({.time = now_, .type = EventType::kSurface});
+      }
       break;
+    }
     default: {
       const Event arrival = arrivals_.front();
       arrivals_.pop_front();
@@ -421,7 +470,7 @@ void Simulator::OnArrival(const Event& arrival) {
       break;
     default:
       world_.Restart(now_, *this);
-      last_restart_ = now_;
+      last_harm_ = now_;
       break;
   }
 }
@@ -432,6 +481,7 @@ void Simulator::OnExchangeBytes(const Event& arrival) {
   const bool is_whole = bytes.size() >= sizeof(MessageHeader) &&
                         bytes.size() == Load<MessageHeader>(bytes).length;
   if (connections_[arrival.connection].exchange_open && is_whole) {
+    maker_invariants_.OnRequest(now_, bytes);
     if (Load<MessageHeader>(bytes).type == MessageType::kLogon)
       logged_on_ = arrival.connection;
     if (oracle_ != nullptr) oracle_->OnMessage(now_, kMaker, bytes);
@@ -450,6 +500,7 @@ void Simulator::OnSessionEnd(ConnectionId connection) {
 std::size_t Simulator::Send(ConnectionId connection,
                             std::span<const std::byte> bytes) {
   const CoreScope core(false);
+  maker_invariants_.OnResponse(bytes);
   SendBytes(EventType::kClientBytes, connection, bytes);
   return bytes.size();
 }
@@ -482,6 +533,7 @@ void Simulator::Journal(const Record& record) {
   if (record.type == RecordType::kRepriced) client_repriced_ = true;
   journal_.Append(record);
   invariants_.OnRecord(record);
+  maker_invariants_.OnRecord(record);
 }
 
 }  // namespace strikeline

@@ -11,6 +11,7 @@
 #include "exchange/exchange_config.h"
 #include "feed/feed_handler.h"
 #include "journal/records.h"
+#include "maker/feed_journal.h"
 #include "protocol/feed_messages.h"
 #include "protocol/wire.h"
 #include "sim/sim_client.h"
@@ -30,15 +31,6 @@ Actor ActorOf(Product channel) {
   return channel == Product::kFuture ? Actor::kHotPath : Actor::kFitPath;
 }
 
-template <class Event>
-void JournalEvent(TimeNs now, Product channel, const FeedHandler& feed,
-                  ClientSink& sink) {
-  sink.Journal(MakeRecord(now, ActorOf(channel),
-                          Event{.next_seq = feed.next_seq(),
-                                .epoch = feed.epoch(),
-                                .channel = channel}));
-}
-
 }  // namespace
 
 FeedListener::FeedListener(const SimConfig& config)
@@ -55,37 +47,15 @@ void FeedListener::OnFeedPacket(TimeNs now, Product channel, FeedStream stream,
                                 std::span<const std::byte> packet,
                                 ClientSink& sink) {
   FeedHandler& feed = feeds_[channel == Product::kFuture ? 0 : 1];
-  const auto header = Load<PacketHeader>(packet);
-  sink.Journal(MakeRecord(
-      now, ActorOf(channel),
-      PacketReceived{.seq = header.seq,
-                     .channel = channel,
-                     .stream = static_cast<std::uint8_t>(stream),
-                     .kind = static_cast<std::uint8_t>(header.kind)}));
-  const FeedState before = feed.state();
-  const FeedUpdate update = feed.OnPacket(now, stream, packet);
-  if (update.audited_digest) {
-    sink.Journal(MakeRecord(now, ActorOf(channel),
-                            Audit{.last_seq = feed.next_seq() - 1,
-                                  .digest = *update.audited_digest,
-                                  .epoch = feed.epoch(),
-                                  .channel = channel}));
-  }
-  if (update.snapshot_installed)
-    JournalEvent<SnapshotInstalled>(now, channel, feed, sink);
-  if (before == FeedState::kInSync && feed.state() == FeedState::kGap)
-    JournalEvent<GapOpened>(now, channel, feed, sink);
-  if (before == FeedState::kGap && feed.state() == FeedState::kInSync)
-    JournalEvent<GapClosed>(now, channel, feed, sink);
+  const FeedUpdate update = FeedJournal(ActorOf(channel), channel, sink)
+                                .OnPacket(now, stream, packet, feed);
   if (update.book_ready) OnBookReady(now, channel, sink);
 }
 
 void FeedListener::OnTimer(TimeNs now, ClientSink& sink) {
   for (const Product channel : {Product::kFuture, Product::kOptions}) {
-    FeedHandler& feed = feeds_[channel == Product::kFuture ? 0 : 1];
-    if (feed.NextTimer() > now) continue;
-    feed.OnTimer(now);
-    if (feed.silent()) JournalEvent<SilenceStarted>(now, channel, feed, sink);
+    FeedJournal(ActorOf(channel), channel, sink)
+        .OnTimer(now, feeds_[channel == Product::kFuture ? 0 : 1]);
   }
 }
 

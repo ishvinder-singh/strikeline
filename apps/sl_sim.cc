@@ -15,14 +15,15 @@
 #include <string_view>
 #include <vector>
 
+#include "apps/scenario.h"
 #include "base/config.h"
 #include "base/text.h"
 #include "commit.h"
 #include "journal/journal.h"
 #include "journal/records.h"
 #include "sim/faults.h"
-#include "sim/feed_listener.h"
 #include "sim/invariants.h"
+#include "sim/maker_client.h"
 #include "sim/sim_config.h"
 #include "sim/simulator.h"
 #include "tests/reference/reference_oracle.h"
@@ -42,12 +43,6 @@ constexpr std::string_view kUsage =
 Paths are relative to the current directory. The exit status is 1 if a run
 violates an invariant and 2 if it cannot start.
 )";
-
-// Something that the user can correct.
-class UserError : public std::runtime_error {
- public:
-  using std::runtime_error::runtime_error;
-};
 
 struct Options {
   std::string scenario;
@@ -89,46 +84,6 @@ Options ReadOptions(std::span<char* const> arguments) {
   return options;
 }
 
-std::string ReadFile(const std::string& path) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) throw UserError("cannot read " + path);
-  return {std::istreambuf_iterator<char>(file), {}};
-}
-
-void Require(const std::string& place, const std::string& error) {
-  if (!error.empty()) throw UserError(place + ": " + error);
-}
-
-SimInput ReadInput(const Options& options) {
-  SimInput input;
-  input.commit = kCommit;
-  SimConfig& sim = input.config;
-  Config config;
-  AddSimKeys(config, sim);
-  Require(options.scenario, config.Read(ReadFile(options.scenario)));
-  for (const std::string& setting : options.settings) {
-    const std::size_t dot = setting.find('.');
-    if (dot == std::string::npos)
-      throw UserError("--set needs SECTION.KEY=VALUE, not " + setting);
-    Require("--set " + setting, config.Read("[" + setting.substr(0, dot) +
-                                            "]\n" + setting.substr(dot + 1)));
-  }
-  Require(options.scenario, CheckWorldConfig(sim.world));
-  const auto read = [](const std::string& path, auto parse) {
-    if (!path.empty()) Require(path, parse(ReadFile(path)));
-  };
-  read(sim.world.moves_file,
-       [&](const std::string& text) { return ReadMoves(text, input.script); });
-  read(sim.world.trades_file, [&](const std::string& text) {
-    return ReadTrades(text, sim.world, input.script);
-  });
-  read(sim.faults_file,
-       [&](const std::string& text) { return ReadFaults(text, input.faults); });
-  if (!sim.journal.empty() && options.first_seed != options.last_seed)
-    throw UserError("a journal can hold only one run");
-  return input;
-}
-
 // A finished run.
 class Run {
  public:
@@ -146,7 +101,7 @@ class Run {
   }
 
  private:
-  FeedListener client_;
+  MakerClient client_;
   ReferenceOracle oracle_;
   Simulator simulator_;
 };
@@ -209,7 +164,10 @@ bool RunOnce(const SimInput& input, bool shrink, bool summary) {
 
 int Main(std::span<char* const> arguments) {
   const Options options = ReadOptions(arguments);
-  SimInput input = ReadInput(options);
+  SimInput input = ReadScenario(options.scenario, options.settings);
+  input.commit = kCommit;
+  if (!input.config.journal.empty() && options.first_seed != options.last_seed)
+    throw UserError("a journal can hold only one run");
   std::int64_t first = options.first_seed;
   std::int64_t last = options.last_seed;
   if (first == 0) first = last = input.config.world.seed;

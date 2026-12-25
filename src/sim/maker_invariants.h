@@ -1,0 +1,107 @@
+#ifndef STRIKELINE_SIM_MAKER_INVARIANTS_H_
+#define STRIKELINE_SIM_MAKER_INVARIANTS_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "base/time.h"
+#include "base/types.h"
+#include "exchange/exchange.h"
+#include "journal/records.h"
+#include "maker/hot_path.h"
+#include "protocol/order_messages.h"
+#include "protocol/stream_decoder.h"
+#include "sim/invariants.h"
+#include "sim/sim_config.h"
+
+namespace strikeline {
+
+// Watches what must hold for the market maker in every run, whatever goes
+// wrong in it. Keeps the first violation:
+//
+//   position       it knows its positions
+//   quotes         it knows every quote that may rest at the exchange
+//   max_position   no position is ever larger than allowed
+//   reserve        it can always delete its quotes, if the policy says so
+//   message        the exchange never gets a message that makes no sense
+//   limit          the exchange never rejects a message for its limit, unless
+//                  the connection has stalled
+//   delete_all     nothing rests after all quotes have been deleted
+//   kill_switch    never acts, because every fault can be handled
+//   recovery       it quotes again some time after the last fault
+class MakerInvariants {
+ public:
+  explicit MakerInvariants(const SimConfig& config);
+
+  void OnRecord(const Record& record);
+  // A new connection, with an empty byte stream in both directions.
+  void OnConnected();
+  // One whole message reaches the exchange.
+  void OnRequest(TimeNs now, std::span<const std::byte> message);
+  // Bytes leave the exchange.
+  void OnResponse(std::span<const std::byte> bytes);
+  void OnRestart();
+  // A fault does harm until this time.
+  void OnHarm(TimeNs until);
+  void OnStall() { has_stalled_ = true; }
+
+  // Something has happened at one of the two ends. `is_connected`: both think
+  // that they are connected to each other.
+  void Check(TimeNs now, const HotPath& maker, const Exchange& exchange,
+             bool is_connected);
+  // `allowed` after the last harm, the market maker must have quoted again.
+  // `books_are_complete`: all its feed handlers are in sync.
+  void CheckRecovery(TimeNs now, TimeNs allowed, bool books_are_complete,
+                     const HotPath& maker, const Exchange& exchange);
+
+  [[nodiscard]] const std::optional<Violation>& violation() const {
+    return violation_;
+  }
+
+ private:
+  struct LoggedFill {
+    std::uint32_t seq = 0;
+    InstrumentId instrument = 0;
+    Qty change = 0;  // of the position
+  };
+
+  [[nodiscard]] std::string FindErrorIn(
+      std::span<const std::byte> message) const;
+  void OnMatch(TimeNs now, const MatchMade& match);
+  void CheckPositions(TimeNs now, const HotPath& maker);
+  void CheckQuotes(TimeNs now, const HotPath& maker, const Exchange& exchange);
+  [[nodiscard]] bool HasRecovered(const HotPath& maker,
+                                  const Exchange& exchange) const;
+  void Fail(std::string invariant, TimeNs now, std::string what);
+
+  std::size_t option_count_;
+  std::size_t max_entries_;
+  std::int64_t max_position_;
+  bool has_messages_to_spare_;  // enough to replace all quotes twice
+
+  std::optional<Violation> violation_;
+  bool must_check_ = false;
+
+  // At the exchange
+  std::vector<std::int64_t> positions_;  // from the records of its matches
+  std::vector<LoggedFill> fills_;        // from the messages about them
+  bool all_deleted_ = false;             // and no mass quote since
+  std::uint32_t next_request_ = 1;
+  StreamDecoder decoder_{Sender::kExchange};
+
+  // What the market maker should know: the first of these fills
+  std::size_t delivered_ = 0;
+  std::vector<std::int64_t> known_positions_;
+
+  bool has_stalled_ = false;
+  TimeNs harmed_until_ = 0;
+  bool has_recovered_ = false;  // since then
+};
+
+}  // namespace strikeline
+
+#endif  // STRIKELINE_SIM_MAKER_INVARIANTS_H_

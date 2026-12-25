@@ -54,6 +54,12 @@ class Quoter {
   // deletes all.
   QuotePlan PlanWide(const Situation& situation);
 
+  // Whether there should be a quote.
+  [[nodiscard]] bool Wants(const Situation& situation, InstrumentId option,
+                           Side side) const {
+    return Target(situation, option, side, half_spread_).qty > 0;
+  }
+
   // The exchange has rejected this side. The same price has to wait.
   void OnRejected(TimeNs now, const OrderState::RejectedSide& rejected);
   // The order state has been emptied.

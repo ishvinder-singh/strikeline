@@ -28,7 +28,8 @@ class Network {
   };
   Delivery SendPacket(TimeNs now, Product channel, FeedStream stream,
                       PacketKind kind);
-  // When a fault last lost a packet, or made one arrive late or again.
+  // When a fault last lost a packet, or made one arrive late or again, or let
+  // the connection stall.
   [[nodiscard]] TimeNs last_harm() const { return last_harm_; }
 
   // Return the time of arrival.

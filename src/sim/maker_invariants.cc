@@ -1,0 +1,277 @@
+#include "sim/maker_invariants.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <span>
+#include <string>
+#include <utility>
+
+#include "base/time.h"
+#include "base/types.h"
+#include "book/order_book.h"
+#include "exchange/exchange.h"
+#include "journal/records.h"
+#include "maker/hot_path.h"
+#include "maker/maker_config.h"
+#include "maker/order_state.h"
+#include "protocol/order_messages.h"
+#include "protocol/wire.h"
+#include "sim/sim_config.h"
+#include "world/world_config.h"
+
+namespace strikeline {
+namespace {
+
+bool IsPrice(Price price) {
+  return price.units() > 0 && price.units() % TickOf(Product::kOptions) == 0;
+}
+
+std::string NameOf(InstrumentId instrument, Side side) {
+  return (side == Side::kBid ? "bid of option " : "ask of option ") +
+         std::to_string(instrument);
+}
+
+}  // namespace
+
+MakerInvariants::MakerInvariants(const SimConfig& config)
+    : option_count_(MakeExchangeConfig(config.world).option_count),
+      max_entries_(static_cast<std::size_t>(config.world.max_quote_entries)),
+      max_position_(config.maker.max_position),
+      has_messages_to_spare_(
+          static_cast<std::size_t>(config.world.throttle_limit) >=
+          2 * ((option_count_ + max_entries_ - 1) / max_entries_)),
+      positions_(option_count_ + 1),
+      known_positions_(option_count_ + 1) {}
+
+void MakerInvariants::OnRecord(const Record& record) {
+  switch (record.type) {
+    case RecordType::kMatch:
+      OnMatch(record.time, BodyOf<MatchMade>(record));
+      break;
+    case RecordType::kRequest: {
+      const auto request = BodyOf<RequestHandled>(record);
+      if (request.participant != kMaker) break;
+      must_check_ = true;
+      const auto type = MessageType{request.message_type};
+      const auto reason = RejectReason{request.reject_reason};
+      if (request.reject_reason == 0) {
+        if (type == MessageType::kDeleteAllQuotes) all_deleted_ = true;
+        if (type == MessageType::kMassQuote) all_deleted_ = false;
+      } else if (reason == RejectReason::kThrottled) {
+        if (!has_stalled_)
+          Fail("limit", record.time, "a message was over the limit");
+      } else if (reason != RejectReason::kQuotesBlocked) {
+        Fail("message", record.time,
+             "the exchange rejected a message for reason " +
+                 std::to_string(request.reject_reason));
+      }
+      break;
+    }
+    case RecordType::kQuoteChange:
+    case RecordType::kRequestSent:
+    case RecordType::kResponseReceived:
+    case RecordType::kMakerStateChange:
+      must_check_ = true;
+      break;
+    case RecordType::kKillSwitch:
+      Fail("kill_switch", record.time,
+           "it acted for reason " +
+               std::to_string(BodyOf<KillSwitch>(record).reason));
+      break;
+    default:
+      break;
+  }
+}
+
+void MakerInvariants::OnMatch(TimeNs now, const MatchMade& match) {
+  const bool rests = match.resting_participant == kMaker;
+  if (!rests && match.incoming_participant != kMaker) return;
+  must_check_ = true;
+  const bool buys = (match.incoming_side == Side::kBid) != rests;
+  std::int64_t& position = positions_.at(match.instrument);
+  position += buys ? match.qty : -match.qty;
+  if (match.instrument != kFutureId && std::abs(position) > max_position_) {
+    Fail("max_position", now,
+         "the position in option " + std::to_string(match.instrument) + " is " +
+             std::to_string(position));
+  }
+}
+
+// Messages
+
+void MakerInvariants::OnConnected() {
+  next_request_ = 1;
+  decoder_.Reset();
+}
+
+void MakerInvariants::OnRequest(TimeNs now,
+                                std::span<const std::byte> message) {
+  std::string error = FindErrorIn(message);
+  if (!error.empty()) Fail("message", now, std::move(error));
+  ++next_request_;
+}
+
+std::string MakerInvariants::FindErrorIn(
+    std::span<const std::byte> message) const {
+  if (!LengthFitsType(message)) return "a message has the wrong length";
+  const auto header = Load<MessageHeader>(message);
+  if (header.seq != next_request_) {
+    return "a message has the number " + std::to_string(header.seq) + ", not " +
+           std::to_string(next_request_);
+  }
+  if ((header.type == MessageType::kLogon) != (header.seq == 1))
+    return "a connection must begin with its only logon";
+  if (header.type != MessageType::kMassQuote) return {};
+  const std::size_t count = Load<MassQuote>(message).entry_count;
+  if (count == 0 || count > max_entries_) return "wrong number of entries";
+  std::vector<bool> seen(option_count_ + 1);
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto entry = Load<QuoteEntry>(
+        message.subspan(sizeof(MassQuote) + i * sizeof(QuoteEntry)));
+    if (entry.instrument == 0 || entry.instrument > option_count_)
+      return "unknown option";
+    if (seen[entry.instrument]) return "two entries for one option";
+    seen[entry.instrument] = true;
+    const bool has_bid = (entry.sides & QuoteEntry::kBidBit) != 0;
+    const bool has_ask = (entry.sides & QuoteEntry::kAskBit) != 0;
+    if (!has_bid && !has_ask) return "an entry without a side";
+    const bool bids = has_bid && entry.bid_qty != 0;
+    const bool asks = has_ask && entry.ask_qty != 0;
+    if ((bids && !IsPrice(entry.bid_price)) ||
+        (asks && !IsPrice(entry.ask_price))) {
+      return "a bad price for option " + std::to_string(entry.instrument);
+    }
+    if (bids && asks && entry.bid_price >= entry.ask_price)
+      return "a crossed quote for option " + std::to_string(entry.instrument);
+  }
+  return {};
+}
+
+void MakerInvariants::OnResponse(std::span<const std::byte> bytes) {
+  const bool is_readable =
+      decoder_.Feed(bytes, [this](std::span<const std::byte> message) {
+        if (Load<MessageHeader>(message).type != MessageType::kFill)
+          return true;
+        const auto fill = Load<Fill>(message);
+        if ((fill.header.flags & kResent) != 0) return true;
+        fills_.push_back(
+            {.seq = fill.header.seq,
+             .instrument = fill.instrument,
+             .change = fill.side == Side::kBid ? fill.qty : -fill.qty});
+        return true;
+      });
+  if (!is_readable) Fail("message", 0, "the exchange sent something else");
+}
+
+void MakerInvariants::OnRestart() {
+  delivered_ = 0;
+  std::ranges::fill(known_positions_, 0);
+}
+
+// The state of the market maker
+
+void MakerInvariants::Check(TimeNs now, const HotPath& maker,
+                            const Exchange& exchange, bool is_connected) {
+  if (!std::exchange(must_check_, false)) return;
+  CheckPositions(now, maker);
+  if (is_connected) CheckQuotes(now, maker, exchange);
+  // Blocked quotes cannot trade, so nobody needs to delete them.
+  const OrderState& orders = maker.orders();
+  if (maker.keeps_a_message() && maker.state() != MakerState::kBlocked &&
+      orders.HasQuotes() && orders.deletes_in_flight() == 0 &&
+      maker.budget().Available(now) == 0 && !maker.budget().backs_off(now)) {
+    Fail("reserve", now, "no message is left to delete the quotes");
+  }
+}
+
+void MakerInvariants::CheckPositions(TimeNs now, const HotPath& maker) {
+  const OrderState& orders = maker.orders();
+  if (!orders.position_is_certain()) return;
+  while (delivered_ < fills_.size() &&
+         fills_[delivered_].seq <= orders.last_fill_seq()) {
+    known_positions_.at(fills_[delivered_].instrument) +=
+        fills_[delivered_].change;
+    ++delivered_;
+  }
+  for (std::size_t i = 0; i <= option_count_; ++i) {
+    const std::int64_t position = orders.position(static_cast<InstrumentId>(i));
+    // Once all fills are delivered, the records must agree too.
+    const bool is_wrong =
+        position != known_positions_[i] ||
+        (delivered_ == fills_.size() && position != positions_[i]);
+    if (!is_wrong) continue;
+    Fail("position", now,
+         "the market maker counts " + std::to_string(position) +
+             " of instrument " + std::to_string(i) + ", but it traded " +
+             std::to_string(known_positions_[i]) +
+             ", with fills on their way " + std::to_string(positions_[i]));
+    return;
+  }
+}
+
+void MakerInvariants::CheckQuotes(TimeNs now, const HotPath& maker,
+                                  const Exchange& exchange) {
+  for (std::size_t i = 1; i <= option_count_; ++i) {
+    const auto option = static_cast<InstrumentId>(i);
+    for (const Side side : kSides) {
+      const Order* const quote = exchange.FindQuote(kMaker, option, side);
+      if (quote == nullptr) continue;
+      if (all_deleted_)
+        Fail("delete_all", now, "the " + NameOf(option, side) + " still rests");
+      if (!maker.orders().MayRest(option, side, quote->price, quote->qty)) {
+        Fail("quotes", now,
+             "the market maker does not know that the " + NameOf(option, side) +
+                 " rests at " + std::to_string(quote->price.units()));
+      }
+    }
+  }
+}
+
+// Recovery
+
+void MakerInvariants::OnHarm(TimeNs until) {
+  harmed_until_ = std::max(harmed_until_, until);
+  has_recovered_ = false;
+}
+
+void MakerInvariants::CheckRecovery(TimeNs now, TimeNs allowed,
+                                    bool books_are_complete,
+                                    const HotPath& maker,
+                                    const Exchange& exchange) {
+  if (has_recovered_ || now < harmed_until_) return;
+  if (books_are_complete && HasRecovered(maker, exchange)) {
+    has_recovered_ = true;
+  } else if (now - harmed_until_ > allowed) {
+    Fail("recovery", now,
+         "the market maker has not quoted since the last fault, its state is " +
+             std::to_string(static_cast<int>(maker.state())));
+  }
+}
+
+bool MakerInvariants::HasRecovered(const HotPath& maker,
+                                   const Exchange& exchange) const {
+  if (maker.state() != MakerState::kQuoting) return false;
+  if (!has_messages_to_spare_) return true;
+  int wanted = 0;
+  int resting = 0;
+  for (std::size_t i = 1; i <= option_count_; ++i) {
+    const auto option = static_cast<InstrumentId>(i);
+    for (const Side side : kSides) {
+      if (!maker.WantsQuote(option, side)) continue;
+      ++wanted;
+      if (exchange.FindQuote(kMaker, option, side) != nullptr) ++resting;
+    }
+  }
+  return 10 * resting >= 9 * wanted;
+}
+
+void MakerInvariants::Fail(std::string invariant, TimeNs now,
+                           std::string what) {
+  if (violation_) return;
+  violation_ = {
+      .invariant = std::move(invariant), .time = now, .what = std::move(what)};
+}
+
+}  // namespace strikeline

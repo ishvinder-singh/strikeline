@@ -20,7 +20,8 @@ sl_library(pricing LINKS sl_base SOURCES
 sl_library(world LINKS sl_base sl_protocol sl_book sl_exchange sl_pricing sl_journal SOURCES
   world/script.cc world/world.cc world/world_config.cc)
 sl_library(maker LINKS sl_base sl_protocol sl_book sl_feed sl_pricing sl_journal SOURCES
-  maker/maker_config.cc maker/message_budget.cc maker/order_state.cc maker/quoter.cc
+  maker/hot_path.cc maker/maker_config.cc maker/message_budget.cc maker/order_state.cc maker/quoter.cc
   maker/risk.cc)
 sl_library(sim LINKS sl_base sl_protocol sl_book sl_exchange sl_feed sl_pricing sl_journal sl_maker sl_world SOURCES
-  sim/faults.cc sim/feed_listener.cc sim/invariants.cc sim/network.cc sim/sim_config.cc sim/simulator.cc)
+  sim/faults.cc sim/feed_listener.cc sim/invariants.cc sim/maker_client.cc
+  sim/maker_invariants.cc sim/network.cc sim/sim_config.cc sim/simulator.cc)

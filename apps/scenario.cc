@@ -1,0 +1,59 @@
+#include "apps/scenario.h"
+
+#include <cstddef>
+#include <fstream>
+#include <ios>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "base/config.h"
+#include "sim/faults.h"
+#include "sim/sim_config.h"
+#include "sim/simulator.h"
+#include "world/script.h"
+
+namespace strikeline {
+namespace {
+
+std::string ReadFile(const std::string& path) {
+  std::ifstream file(path, std::ios::binary);
+  if (!file) throw UserError("cannot read " + path);
+  return {std::istreambuf_iterator<char>(file), {}};
+}
+
+void Require(const std::string& place, const std::string& error) {
+  if (!error.empty()) throw UserError(place + ": " + error);
+}
+
+}  // namespace
+
+SimInput ReadScenario(const std::string& path,
+                      const std::vector<std::string>& settings) {
+  SimInput input;
+  SimConfig& sim = input.config;
+  Config config;
+  AddSimKeys(config, sim);
+  Require(path, config.Read(ReadFile(path)));
+  for (const std::string& setting : settings) {
+    const std::size_t dot = setting.find('.');
+    if (dot == std::string::npos)
+      throw UserError("a setting needs the form SECTION.KEY=VALUE: " + setting);
+    Require("--set " + setting, config.Read("[" + setting.substr(0, dot) +
+                                            "]\n" + setting.substr(dot + 1)));
+  }
+  Require(path, CheckSimConfig(sim));
+  const auto read = [](const std::string& file, auto parse) {
+    if (!file.empty()) Require(file, parse(ReadFile(file)));
+  };
+  read(sim.world.moves_file,
+       [&](const std::string& text) { return ReadMoves(text, input.script); });
+  read(sim.world.trades_file, [&](const std::string& text) {
+    return ReadTrades(text, sim.world, input.script);
+  });
+  read(sim.faults_file,
+       [&](const std::string& text) { return ReadFaults(text, input.faults); });
+  return input;
+}
+
+}  // namespace strikeline

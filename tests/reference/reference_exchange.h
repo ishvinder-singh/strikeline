@@ -106,8 +106,10 @@ class ReferenceExchange {
   void ActOnProtection();
 
   void Rest(const Resting& order);
-  void Remove(OrderId id);
+  void Remove(const Resting& order);
+  void SetQty(const Resting& order, Qty qty);  // 0 takes it off the list
   void RemoveAllOf(ParticipantId participant, bool quotes_only);
+  [[nodiscard]] std::size_t CountOrders(Product product) const;
   [[nodiscard]] std::optional<Resting> Best(InstrumentId instrument,
                                             Side side) const;
   [[nodiscard]] std::optional<Resting> QuoteOf(ParticipantId participant,
@@ -130,7 +132,8 @@ class ReferenceExchange {
   std::uint64_t epoch_ = 1;
   OrderId next_order_ = 1;
   TradeId next_trade_ = 1;
-  std::vector<Resting> orders_;
+  // Those of one instrument are in the sequence of their arrival.
+  std::map<InstrumentId, std::vector<Resting>> orders_;
   std::vector<Waiting> waiting_;
   std::map<ParticipantId, Client> clients_;  // only those that are logged on
   // These outlive a connection.

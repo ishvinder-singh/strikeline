@@ -5,13 +5,16 @@
 
 #include "base/config.h"
 #include "base/time.h"
+#include "maker/maker_config.h"
 #include "world/world_config.h"
 
 namespace strikeline {
 
-// A configuration file for a simulation: the world and the section [sim].
+// A configuration file for a simulation: the world, the market maker and the
+// section [sim].
 struct SimConfig {
   WorldConfig world;
+  MakerConfig maker;
 
   // The least time from sending to arrival. Each message takes longer by a
   // random time with the mean `delay_jitter`.
@@ -34,6 +37,12 @@ struct SimConfig {
 
 // `sim` must outlive `config`.
 void AddSimKeys(Config& config, SimConfig& sim);
+
+// What the ranges of the single keys do not cover. Returns the first error, or
+// an empty string.
+[[nodiscard]] std::string CheckSimConfig(const SimConfig& sim);
+
+[[nodiscard]] ExchangeRules MakeExchangeRules(const WorldConfig& world);
 
 }  // namespace strikeline
 
