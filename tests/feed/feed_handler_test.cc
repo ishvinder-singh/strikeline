@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "base/time.h"
@@ -232,6 +233,22 @@ TEST(FeedHandler, FullBookNeedsSnapshot) {
              SnapshotBegin{.last_seq = seq, .cycle = 1},
              SnapshotEnd{.cycle = 1, .book_digest = OrderBook(1, 1).Digest()});
   EXPECT_TRUE(handler.OnPacket(0, kSnap, empty_snapshot).book_ready);
+}
+
+// The exchange never gets that far, but a damaged packet can say so.
+TEST(FeedHandler, RefusesTheLastSequenceNumber) {
+  constexpr std::uint64_t kLast = std::numeric_limits<std::uint64_t>::max();
+  FeedHandler handler(kFutureConfig, 0);
+  const std::uint64_t digest = handler.book().Digest();
+  handler.OnPacket(0, kSnap,
+                   Packet(Product::kFuture, PacketKind::kSnapshot, 1,
+                          SnapshotBegin{.last_seq = kLast - 1, .cycle = 1},
+                          SnapshotEnd{.cycle = 1, .book_digest = digest}));
+  EXPECT_EQ(handler.next_seq(), kLast);
+  handler.OnPacket(0, kA,
+                   Packet(Product::kFuture, PacketKind::kIncremental, kLast));
+  EXPECT_EQ(handler.next_seq(), kLast);
+  EXPECT_EQ(handler.counters(kA).rejected, 1u);
 }
 
 TEST(FeedHandler, NewEpochRestarts) {

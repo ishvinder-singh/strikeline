@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -88,6 +89,8 @@ bool FeedHandler::Accepts(FeedStream stream,
                           std::span<const std::byte> packet) const {
   if (CheckPacket(packet) != PacketError::kNone) return false;
   const auto header = Load<PacketHeader>(packet);
+  // After this number, next_seq_ would be 0, which marks an empty slot.
+  if (header.seq == std::numeric_limits<std::uint64_t>::max()) return false;
   return header.channel == config_.channel && header.epoch >= epoch_ &&
          (header.kind == PacketKind::kSnapshot) ==
              (stream == FeedStream::kSnapshot);
