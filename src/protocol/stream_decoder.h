@@ -24,10 +24,24 @@ class StreamDecoder {
   //
   // Returns false if it was stopped, or if the length or the type of a message
   // is impossible. Nothing after that point can be decoded, so the connection
-  // must be closed.
+  // must be closed. Until Reset(), it decodes nothing more.
   template <class OnMessage>
   [[nodiscard]] bool Feed(std::span<const std::byte> bytes,
                           OnMessage&& on_message) {
+    if (is_broken_) return false;
+    is_broken_ = !Decode(bytes, on_message);
+    return !is_broken_;
+  }
+
+  void Reset() {
+    size_ = 0;
+    is_broken_ = false;
+  }
+
+ private:
+  template <class OnMessage>
+  [[nodiscard]] bool Decode(std::span<const std::byte> bytes,
+                            OnMessage& on_message) {
     while (!bytes.empty()) {
       if (!Collect(bytes, sizeof(MessageHeader))) return true;
       const auto header = Load<MessageHeader>(buffer_);
@@ -43,9 +57,6 @@ class StreamDecoder {
     return true;
   }
 
-  void Reset() { size_ = 0; }
-
- private:
   // Moves bytes to the buffer until it holds `target`. False if they ran out.
   bool Collect(std::span<const std::byte>& bytes, std::size_t target) {
     if (size_ < target) {
@@ -58,6 +69,7 @@ class StreamDecoder {
   }
 
   Sender sender_;
+  bool is_broken_ = false;
   std::size_t size_ = 0;
   std::array<std::byte, kMaxMessageBytes> buffer_{};
 };

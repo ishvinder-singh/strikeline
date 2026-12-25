@@ -45,7 +45,12 @@ def main():
     for run in different:
         print(f"{run}\n  expected {expected.get(run)}\n  found    {found[run]}")
     print(f"{len(RUNS) - len(different)} of {len(RUNS)} runs are the same")
-    sys.exit(bool(different))
+    # A run depends on its seed, and not on the runs before it.
+    *_, together = found[RUNS[-1]]
+    [alone] = hashes(program, RUNS[-1].replace("1-4", "4-4"))
+    if alone != together:
+        print("seed 4 gives another journal without the seeds before it")
+    sys.exit(bool(different) or alone != together)
 
 
 if __name__ == "__main__":

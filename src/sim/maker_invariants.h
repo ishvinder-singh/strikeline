@@ -24,16 +24,18 @@ namespace strikeline {
 // wrong in it. Keeps the first violation:
 //
 //   position       it knows its positions
-//   quotes         it knows every quote that may rest at the exchange
+//   quotes         it knows every quote that may rest at the exchange, and with
+//                  nothing on its way, both know the same quotes
 //   max_position   no position is ever larger than allowed, nor would be after
 //                  a trade with the quote that rests
 //   reserve        it can always delete its quotes, if the policy says so
 //   message        the exchange never gets a message that makes no sense
 //   limit          the exchange never rejects a message for its limit, unless
-//                  the delays vary by more than the market maker allows for
+//                  the delays vary by more than the market maker allows for, or
+//                  a stall has just let several messages arrive at once
 //   delete_all     nothing rests after all quotes have been deleted
 //   kill_switch    never acts, because every fault can be handled
-//   recovery       it quotes again some time after the last fault
+//   recovery       it is never without quotes for long, except during faults
 class MakerInvariants {
  public:
   explicit MakerInvariants(const SimConfig& config);
@@ -48,13 +50,15 @@ class MakerInvariants {
   void OnRestart();
   // A fault does harm until this time.
   void OnHarm(TimeNs until);
-  void OnStall() { delays_vary_too_much_ = true; }
+  // The connection holds back everything until this time.
+  void OnStall(TimeNs until);
 
   // Something has happened at one of the two ends. `is_connected`: both think
   // that they are connected to each other.
   void Check(TimeNs now, const HotPath& maker, const Exchange& exchange,
              bool is_connected);
-  // `allowed` after the last harm, the market maker must have quoted again.
+  // `allowed` after the last harm, the market maker must have quoted again, and
+  // from then on at least that often.
   // `books_are_complete`: all its feed handlers are in sync.
   void CheckRecovery(TimeNs now, TimeNs allowed, bool books_are_complete,
                      const HotPath& maker, const Exchange& exchange);
@@ -95,14 +99,19 @@ class MakerInvariants {
   TimeNs protected_until_ = 0;           // see HasRecovered
   std::uint32_t next_request_ = 1;
   StreamDecoder decoder_{Sender::kExchange};
+  std::uint32_t last_response_ = 0;  // its number
 
   // What the market maker should know: the first of these fills
   std::size_t delivered_ = 0;
   std::vector<std::int64_t> known_positions_;
+  std::uint32_t last_received_ = 0;  // the number of the last response
 
-  bool delays_vary_too_much_;
+  bool has_allowance_;  // for delays that vary
+  TimeNs largest_delay_;
+  TimeNs stalled_until_ = 0;  // and as long as this may cause rejections
   TimeNs harmed_until_ = 0;
-  bool has_recovered_ = false;  // since then
+  TimeNs recovered_at_ = 0;  // when it last quoted as it should
+  TimeNs next_look_ = 0;
 };
 
 }  // namespace strikeline

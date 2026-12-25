@@ -1,35 +1,35 @@
 {
   "scenarios/w1.ini": [
-    "17115666639911596092"
+    "10352547460050496766"
   ],
   "scenarios/base.ini --set world.duration=3s --set maker.policy=batch": [
-    "16980802569020338865"
+    "14981927330214992961"
   ],
   "scenarios/base.ini --set world.duration=3s --set maker.policy=worst_first": [
-    "14401150655028405283"
+    "10362007039541041625"
   ],
   "scenarios/base.ini --set world.duration=3s --set maker.policy=delete_requote": [
-    "12862095172674872688"
+    "12149578589633066075"
   ],
   "scenarios/base.ini --set world.duration=3s --set maker.policy=reserve_delete": [
-    "6025744928800953231"
+    "14136900918462011005"
   ],
   "scenarios/base.ini --set world.duration=3s --set maker.policy=cost_based": [
-    "15470151471656318358"
+    "16988752256809164988"
   ],
   "scenarios/base.ini --set world.duration=3s --set world.surface_sd=0.02 --set world.surface_shape=bumped": [
-    "14631969415552418511"
+    "5945478004322438294"
   ],
   "scenarios/base.ini --set world.duration=3s --set sim.profile=hostile --draw --seeds 1-4": [
-    "13516981582639718604",
-    "5996882394870540406",
-    "3464263818018919320",
-    "17123751350272102006"
+    "16546533530301669969",
+    "15763230189895633106",
+    "5129418351610506227",
+    "1574197673746357843"
   ],
   "scenarios/stress.ini --set world.duration=2s --set sim.profile=hostile --draw --seeds 1-4": [
-    "17293883736926518355",
-    "8279265008121353762",
-    "8352216882005121018",
-    "10158684821070851021"
+    "15163911122830918836",
+    "13089867599044573798",
+    "13365048913592982378",
+    "9714318231856762285"
   ]
 }

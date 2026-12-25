@@ -261,7 +261,8 @@ QuotePlan Quoter::PlanWide(const Situation& situation) {
   plan_ = {};
   FindChanges(situation, half_spread_ * widen_factor_);
   SortByImportance();
-  Take(situation, KeepsAMessage(policy_) ? 1 : 0, /*paces=*/true);
+  // No later run could send what pacing holds back.
+  Take(situation, KeepsAMessage(policy_) ? 1 : 0, /*paces=*/false);
   for (const QuoteEntry& entry : plan_.entries) ForgetRejection(entry);
   return plan_;
 }

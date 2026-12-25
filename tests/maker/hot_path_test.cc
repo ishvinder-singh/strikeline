@@ -17,7 +17,9 @@
 #include "book/order_book.h"
 #include "feed/feed_handler.h"
 #include "journal/records.h"
+#include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
+#include "protocol/wire.h"
 #include "sim/sim_config.h"
 #include "tests/maker/pit.h"
 #include "world/world_config.h"
@@ -44,12 +46,19 @@ int CountRecords(const Pit& pit, RecordType type) {
       std::ranges::count(pit.records(), type, &Record::type));
 }
 
-// Moves the clock until the feed is known to be incomplete. Returns that time.
+// Moves the clock until it is so, for at most a second.
+void AdvanceUntil(Pit& pit, const std::function<bool()>& is_so) {
+  const TimeNs end = pit.now() + kSecond;
+  while (!is_so() && pit.now() < end) pit.Advance(10 * kMicrosecond);
+  EXPECT_TRUE(is_so());
+}
+
+// Until the feed is known to be incomplete. Returns that time.
 TimeNs AdvanceUntilBlind(Pit& pit) {
-  while (pit.maker().feed().state() == FeedState::kInSync &&
-         !pit.maker().feed().silent()) {
-    pit.Advance(10 * kMicrosecond);
-  }
+  AdvanceUntil(pit, [&pit] {
+    const FeedHandler& feed = pit.maker().feed();
+    return feed.state() != FeedState::kInSync || feed.silent();
+  });
   return pit.now();
 }
 
@@ -72,8 +81,9 @@ TEST(Budget, DeleteAllIsRepeated) {
     pit.TakeSent();
     pit.LoseFeed(true);
     pit.RejectNext(MessageType::kDeleteAllQuotes, 3);
-    while (pit.CountSent(MessageType::kDeleteAllQuotes) == 0)
-      pit.Advance(10 * kMicrosecond);
+    AdvanceUntil(pit, [&pit] {
+      return pit.CountSent(MessageType::kDeleteAllQuotes) > 0;
+    });
     if (sight_returns) pit.LoseFeed(false);
     EXPECT_EQ(pit.resting_quotes(), kAllQuotes);
     pit.Advance(10 * kMillisecond);
@@ -216,6 +226,22 @@ TEST(Quoter, ActsOnceWhileBlindAsConfigured) {
   }
 }
 
+// The move that nobody sees comes when few messages are left. What there is
+// goes into wider quotes.
+TEST(Quoter, WidensAlsoWithFewMessages) {
+  SimConfig config = SmallPit();
+  config.maker.gap_action = "widen";
+  Pit pit(config);
+  pit.Start();
+  ASSERT_EQ(pit.maker().budget().Available(pit.now()), 2u);
+  pit.TakeSent();
+  pit.LoseFeed(true);
+  AdvanceUntilBlind(pit);
+  pit.Advance(10 * kMillisecond);
+  // The last message is for deleting.
+  EXPECT_EQ(pit.CountSent(MessageType::kMassQuote), 1);
+}
+
 TEST(Quoter, ShortGapCausesNoDelete) {
   Pit pit;
   pit.Start();
@@ -347,6 +373,89 @@ TEST(Maker, ConditionsAreIndependent) {
   }
 }
 
+// Those who read the journal cannot know that a new process has begun.
+TEST(Maker, WritesItsFirstState) {
+  const auto states = [](const Pit& pit) {
+    std::vector<MakerState> found;
+    for (const Record& record : pit.records()) {
+      if (record.type != RecordType::kMakerStateChange) continue;
+      const auto change = BodyOf<MakerStateChange>(record);
+      found.push_back(static_cast<MakerState>(change.state));
+    }
+    return found;
+  };
+  Pit pit;
+  EXPECT_THAT(states(pit), ElementsAre(MakerState::kOffline));
+  pit.Start();
+  EXPECT_EQ(states(pit).back(), MakerState::kQuoting);
+  pit.RestartMaker();
+  pit.MoveFuture(50);
+  EXPECT_EQ(states(pit).back(), MakerState::kOffline);
+}
+
+TEST(Maker, RefusesOtherLimitsThanConfigured) {
+  const auto kill_reason = [](const std::function<void(LogonAck&)>& change) {
+    Pit pit;
+    pit.HoldFrom(MessageType::kLogon);
+    pit.Connect();
+    LogonAck ack{.throttle_window_ns = 100 * kMillisecond,
+                 .throttle_limit = 5,
+                 .max_quote_entries = 2};
+    change(ack);
+    pit.Receive(ack);
+    return pit.maker().kill_reason();
+  };
+  EXPECT_EQ(kill_reason([](LogonAck&) {}), std::nullopt);
+  EXPECT_EQ(kill_reason([](LogonAck& ack) { ++ack.throttle_limit; }),
+            KillReason::kImpossibleMessage);
+  EXPECT_EQ(kill_reason([](LogonAck& ack) { ++ack.throttle_window_ns; }),
+            KillReason::kImpossibleMessage);
+  EXPECT_EQ(kill_reason([](LogonAck& ack) { ++ack.max_quote_entries; }),
+            KillReason::kImpossibleMessage);
+}
+
+TEST(Maker, RepeatsItsSettingsAfterARejection) {
+  SimConfig config = SmallPit();
+  config.maker.protection_window = kSecond;
+  config.maker.protection_volume = 15;
+  Pit pit(config);
+  pit.RejectNext(MessageType::kSetProtection, 1);
+  pit.Start();
+  pit.Advance(200 * kMillisecond);
+  EXPECT_EQ(pit.CountSent(MessageType::kSetProtection), 2);
+  EXPECT_EQ(pit.maker().state(), MakerState::kQuoting);
+
+  pit.RejectNext(MessageType::kReactivateQuotes, 1);
+  pit.Trade(1, Side::kBid, 10);
+  pit.Trade(2, Side::kBid, 10);
+  ASSERT_EQ(pit.maker().state(), MakerState::kBlocked);
+  pit.Advance(500 * kMillisecond);
+  EXPECT_EQ(pit.CountSent(MessageType::kReactivateQuotes), 2);
+  EXPECT_EQ(pit.maker().state(), MakerState::kQuoting);
+}
+
+// Each side ends a connection from which it hears nothing for three seconds.
+TEST(Maker, KeepsAQuietConnection) {
+  Pit pit;
+  pit.Start();
+  pit.Advance(10 * kSecond);
+  EXPECT_TRUE(pit.is_connected());
+  EXPECT_EQ(pit.resting_quotes(), kAllQuotes);
+}
+
+TEST(Maker, ClosesASilentConnection) {
+  Pit pit;
+  pit.Start();
+  // The exchange has sent something in the last second.
+  pit.Advance(500 * kMillisecond);
+  pit.loses_responses = true;
+  pit.Advance(1'900 * kMillisecond);
+  EXPECT_TRUE(pit.is_connected());
+  pit.Advance(1'100 * kMillisecond);
+  EXPECT_FALSE(pit.is_connected());
+  EXPECT_TRUE(pit.maker().wants_connection());
+}
+
 TEST(Maker, RestartRebuildsPosition) {
   Pit pit;
   pit.Start();
@@ -461,12 +570,44 @@ TEST(Risk, KillSwitchClosesASilentConnection) {
   pit.HoldRequests();
   pit.Kill();
   pit.Advance(99 * kMillisecond);
+  EXPECT_FALSE(pit.wants_to_close());
   EXPECT_EQ(pit.resting_quotes(), kAllQuotes);
   pit.Advance(kMillisecond);
-  // The end of the connection overtakes nothing, but the exchange notices it.
+  EXPECT_TRUE(pit.wants_to_close());
+  // The deletion is lost, but the exchange notices the end of the connection.
   pit.Disconnect();
   EXPECT_FALSE(pit.maker().wants_connection());
   EXPECT_EQ(pit.resting_quotes(), 0);
+}
+
+// Four deletions are on their way, and there may be no fifth.
+TEST(Risk, KillSwitchClosesIfItCannotDelete) {
+  SimConfig config = SmallPit();
+  config.maker.policy = "delete_requote";
+  config.world.throttle_limit = 100;
+  Pit pit(config);
+  pit.Start();
+  pit.HoldRequests();
+  for (int i = 0; i < 4; ++i) pit.MoveFuture(1'000);
+  ASSERT_EQ(pit.CountSent(MessageType::kDeleteAllQuotes), 4);
+  EXPECT_FALSE(pit.wants_to_close());
+  pit.Kill();
+  EXPECT_EQ(pit.CountSent(MessageType::kDeleteAllQuotes), 4);
+  EXPECT_TRUE(pit.wants_to_close());
+}
+
+// After an impossible message nobody knows where the next one begins. An answer
+// that seems to come later must not count.
+TEST(Risk, KillSwitchReadsNothingMore) {
+  Pit pit;
+  pit.Start();
+  pit.HoldRequests();
+  pit.Receive(Ack{.request_seq = 99});
+  ASSERT_EQ(pit.maker().kill_reason(), KillReason::kImpossibleMessage);
+  // Logon, three times quotes, and the deletion
+  pit.Receive(Ack{.request_seq = 5});
+  pit.Advance(100 * kMillisecond);
+  EXPECT_TRUE(pit.wants_to_close());
 }
 
 // Hedging
@@ -488,6 +629,34 @@ TEST(Hedger, BringsDeltaToZero) {
     EXPECT_NE(pit.position(kFutureId), 0);
   }
   EXPECT_EQ(pit.maker().orders().position(kFutureId), pit.position(kFutureId));
+}
+
+// The bid is gone, and a second packet with the new one is to follow. The fill
+// comes between the two.
+TEST(Hedger, UsesNoHalfTransaction) {
+  SimConfig config = SmallPit();
+  config.maker.quote_size = 100;
+  config.maker.max_position = 1'000;
+  Pit pit(config);
+  pit.Start();
+  pit.Advance(200 * kMillisecond);
+  const FeedHandler& feed = pit.maker().feed();
+  const Order& bid =
+      feed.book().order(feed.book().Front(kFutureId, Side::kBid));
+  struct {
+    PacketHeader header;
+    OrderDelete message;
+  } const packet{.header = {.seq = feed.next_seq(),
+                            .epoch = 1,
+                            .length = sizeof(packet),
+                            .msg_count = 1},
+                 .message = {.order_id = bid.id}};
+  pit.ReceivePacket(AsBytes(packet));
+  ASSERT_EQ(feed.book().Front(kFutureId, Side::kBid), OrderBook::kNoSlot);
+  ASSERT_EQ(feed.state(), FeedState::kInSync);
+  pit.Trade(3, Side::kAsk, 100);
+  EXPECT_EQ(pit.CountSent(MessageType::kNewOrder), 1);
+  EXPECT_LE(std::abs(pit.maker().exposure().delta), 0.5);
 }
 
 TEST(Hedger, WaitsWhileBlind) {

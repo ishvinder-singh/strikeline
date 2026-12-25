@@ -18,8 +18,9 @@ number of messages, and how fast a C++ system can do it.
 - The market: a future that moves, options priced from a hidden volatility surface, and traders with and without fast
   data.
 - The market maker. It prices the options, quotes both sides of each, and hedges with the future. Five policies decide
-  which quotes to change first when the messages do not suffice for all. It stops quoting when it cannot see the
-  market, keeps a message back to delete all its quotes, and has a kill switch.
+  which quotes to change first when the messages do not suffice for all. Two of the
+  policies keep a message back, so that all quotes can always be deleted. It stops quoting when it cannot see the
+  market, and has a kill switch.
 - The simulator. It runs exchange, market, network and market maker in simulated time. A seed fixes everything, so any
   run can be repeated bit for bit.
 
@@ -49,17 +50,18 @@ checks that
 - no participant gets more messages accepted than its limit allows;
 - the market maker's view of its quotes and positions fits the exchange's, also with messages in flight;
 - its position in an option stays within its limit, also if any of its quotes trades;
-- it can always send the message that deletes all quotes, and has none left after it;
-- the exchange refuses none of its messages, except quotes that cross the end of a block, and messages over the limit if
-  the connection stalls or its delays vary more than the market maker is told to allow for;
+- with the two policies that keep a message back, it can always delete all quotes, and with any policy, none is left
+  after a deletion;
+- the exchange refuses none of its messages, with two exceptions: quotes sent before the market maker could know that the
+  exchange blocks them, and messages over the limit if the connection stalls or its delays vary more than expected;
 - its kill switch does not act, because none of these faults is a reason for it;
-- it quotes again some time after the last fault.
+- it quotes again some time after the last fault, and is never without quotes for long after that.
 
 With `--draw`, each seed also draws the settings: the policy, the limits, the delays and the rate of moves.
 
 If a run breaks a rule, `--shrink` leaves out faults for as long as the rule still breaks, and prints those that are
-needed. As a trial, I made the feed handler treat a later packet as the next one. 8 of the first 20 runs failed, and one
-of them shrank from ten faults to a single packet that was 501 ns late.
+needed. As a trial, I made the feed handler treat a later packet as the next one. 14 of the first 20 runs failed, and
+one of them shrank from nine faults to a single packet lost on one of the two lines.
 
 `--set sim.journal=FILE` writes a record of each run's events to a file. `python3 analysis/journal.py FILE` prints it.
 

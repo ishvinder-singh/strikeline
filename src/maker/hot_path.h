@@ -195,7 +195,11 @@ class HotPath {
   FeedHandler feed_;
   std::optional<VolSurface> surface_;
   std::vector<OptionPrice> prices_;  // empty until all is known
-  Price future_ = {};  // the middle of its best prices, when last valid
+  // The future's best prices after the last whole transaction in which they
+  // were valid, and their middle
+  Price best_bid_ = {};
+  Price best_ask_ = {};
+  Price future_ = {};
   bool future_is_valid_ = false;
   bool prices_are_old_ = false;
 
@@ -234,7 +238,7 @@ class HotPath {
 
   bool blindness_is_done_ = false;  // the action for it has been taken
   bool is_deleted_for_good_ = false;
-  MakerState written_state_ = MakerState::kOffline;
+  std::optional<MakerState> written_state_;  // to the journal
 };
 
 // Implementation details below.
@@ -326,9 +330,8 @@ void HotPath::Continue(TimeNs now, Sink& sink) {
   if (is_connected_ && !is_closing_) KeepAlive(now, sink);
   if (state() != written_state_) {
     written_state_ = state();
-    edge_rate_.SetQuoting(now, written_state_ == MakerState::kQuoting);
-    Write(now, MakerStateChange{static_cast<std::uint32_t>(written_state_)},
-          sink);
+    edge_rate_.SetQuoting(now, state() == MakerState::kQuoting);
+    Write(now, MakerStateChange{static_cast<std::uint32_t>(state())}, sink);
     if (kill_reason_)
       Write(now, KillSwitch{static_cast<std::uint32_t>(*kill_reason_)}, sink);
   }
@@ -409,11 +412,8 @@ void HotPath::ActOnBlindness(TimeNs now, Sink& sink) {
 template <class Sink>
 void HotPath::SendHedge(TimeNs now, Sink& sink) {
   if (orders_.hedge_in_flight() || prices_.empty()) return;
-  const OrderBook& book = feed_.book();
   const auto hedge =
-      FindHedge(exposure_.delta, config_.hedge_band,
-                book.order(book.Front(kFutureId, Side::kBid)).price,
-                book.order(book.Front(kFutureId, Side::kAsk)).price);
+      FindHedge(exposure_.delta, config_.hedge_band, best_bid_, best_ask_);
   if (!hedge || orders_.Room() == 0) return;
   // The last message is for deleting quotes.
   if (budget_.Available(now) < 2) {

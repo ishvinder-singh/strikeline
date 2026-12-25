@@ -45,6 +45,7 @@ class OrderState {
     return kMaxOtherRequests - std::min(requests_.size(), kMaxOtherRequests);
   }
   [[nodiscard]] bool HasRoomToDelete() const { return deletes_ < kMaxDeletes; }
+  [[nodiscard]] bool HasRequestsInFlight() const { return !requests_.empty(); }
   [[nodiscard]] bool HasRoomForChange(InstrumentId option, Side side) const {
     return SideOf(option, side).quote_changes < kMaxQuoteChanges;
   }

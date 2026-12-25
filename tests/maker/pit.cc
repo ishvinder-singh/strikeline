@@ -196,7 +196,7 @@ void Pit::MakerSink::Send(std::span<const std::byte> message) {
 
 std::size_t Pit::Send(ConnectionId /*connection*/,
                       std::span<const std::byte> bytes) {
-  responses_.emplace_back(bytes.begin(), bytes.end());
+  if (!loses_responses) responses_.emplace_back(bytes.begin(), bytes.end());
   return bytes.size();
 }
 

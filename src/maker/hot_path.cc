@@ -59,10 +59,14 @@ void HotPath::ReadFuture() {
   const OrderBook::Slot ask = book.Front(kFutureId, Side::kAsk);
   future_is_valid_ = false;
   if (bid == OrderBook::kNoSlot || ask == OrderBook::kNoSlot) return;
-  const std::int64_t low = book.order(bid).price.units();
-  const std::int64_t high = book.order(ask).price.units();
+  const Price best_bid = book.order(bid).price;
+  const Price best_ask = book.order(ask).price;
+  const std::int64_t low = best_bid.units();
+  const std::int64_t high = best_ask.units();
   if (high - low > config_.max_future_spread * TickOf(Product::kFuture)) return;
   future_is_valid_ = true;
+  best_bid_ = best_bid;
+  best_ask_ = best_ask;
   const Price middle(static_cast<std::int32_t>((low + high) / 2));
   if (middle == future_) return;
   future_ = middle;

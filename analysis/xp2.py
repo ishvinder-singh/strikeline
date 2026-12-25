@@ -4,7 +4,11 @@
 
 Once per second, the packet of one move is lost on both lines. The next packet or heartbeat shows the gap at most
 0.1 ms later, and from then on the length of the gap counts. At its end, one snapshot closes it. The cost of a gap is
-the captured edge that the same run has without gaps, minus that with them, per gap that began in quoting.
+the captured edge that the same run has without gaps, minus that with them, per lost packet. It is not per gap that
+began while the market maker was quoting, because how often it quotes depends on what it does in a gap.
+
+Expected before the first run: "keep" is best for short gaps and "delete" for long ones, and where they cross depends on
+the rate of moves.
 
 Writes results/xp2.csv, the raw results, and results/xp2.md and results/xp2.png, what they show.
 """
@@ -60,7 +64,7 @@ def costs_of(runs, move_rate, length, action, seeds, sources=("ordinary_edge", "
         world = (move_rate, seed)
         without, result = runs[(world, 0, ACTIONS[0])], runs[(world, length, action)]
         lost = sum(without[key] - result[key] for key in sources)
-        costs.append(lost / max(1, result["gaps_while_quoting"]))
+        costs.append(lost / result["lost_packets"])
     return np.array(costs)
 
 
@@ -84,14 +88,17 @@ def describe(runs, move_rate, seeds):
 def explain(runs, seeds):
     """A table of where the costs come from. A market maker that never quotes loses nothing to snipers."""
     lines = [
-        "| Moves | Length | Action | Wait | Lost flow edge | Added pick-off loss | Good live share | Stale share |",
-        "|---:|---:|---|---:|---:|---:|---:|---:|",
+        "| Moves | Length | Action | Wait | Lost flow edge | Added pick-off loss | Gaps while quoting | Good live share | Stale share |",
+        "|---:|---:|---|---:|---:|---:|---:|---:|---:|",
     ]
     for move_rate, length, action in itertools.product(MOVE_RATES, LENGTHS, ACTIONS):
         flow, loss = [costs_of(runs, move_rate, length, action, seeds, [key]).mean() for key in ("ordinary_edge", "sniper_edge")]
-        live, stale = shares([runs[((move_rate, seed), length, action)] for seed in range(1, seeds + 1)])
+        chosen = [runs[((move_rate, seed), length, action)] for seed in range(1, seeds + 1)]
+        quoting = sum(run["gaps_while_quoting"] for run in chosen) / sum(run["lost_packets"] for run in chosen)
+        live, stale = shares(chosen)
         lines.append(
-            f"| {move_rate} | {length:,} | {action[0]} | {action[1]} | {flow:,.0f} | {loss:,.0f} | {live:.1%} | {stale:.3%} |"
+            f"| {move_rate} | {length:,} | {action[0]} | {action[1]} | {flow:,.0f} | {loss:,.0f} | {quoting:.0%} "
+            f"| {live:.1%} | {stale:.3%} |"
         )
     return lines
 
@@ -138,7 +145,8 @@ def main():
                 settings["sim.faults_file"] = directory / f"{move_rate}-{seed}-{length}.csv"
             [result] = simulate(settings, (seed, seed))
             names = {"move_rate": move_rate, "seed": seed, "length_us": length, "action": action, "grace_us": grace}
-            return names | {key: result[key] for key in KEPT}
+            packets = len(lost[(move_rate, seed)]) if length else 0
+            return names | {"lost_packets": packets} | {key: result[key] for key in KEPT}
 
         # Without a gap, no action is ever taken.
         keys = [(world, 0, ACTIONS[0]) for world in worlds] + list(itertools.product(worlds, LENGTHS, ACTIONS))
@@ -151,9 +159,7 @@ def main():
         "same markets. The market maker acts after it has waited for the time in the second column, in microseconds.",
     ]
     for move_rate in MOVE_RATES:
-        gaps = [run for run in runs.values() if run["length_us"] and run["move_rate"] == move_rate]
-        share = sum(run["gaps_while_quoting"] for run in gaps) / sum(run["gaps"] for run in gaps)
-        text += ["", f"**{move_rate} moves per second.** {share:.0%} of the gaps began while the market maker was quoting.", ""]
+        text += ["", f"**{move_rate} moves per second:**", ""]
         text += describe(runs, move_rate, seeds)
     text += ["", "Where the costs come from, per gap:", "", *explain(runs, seeds)]
     (RESULTS / "xp2.md").write_text("\n".join(text) + "\n")

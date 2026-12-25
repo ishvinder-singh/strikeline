@@ -66,6 +66,8 @@ class Pit final : public ExchangeSink {
   void HoldFrom(std::optional<MessageType> type) { held_type_ = type; }
   void HoldRequests() { holds_requests_ = true; }
   void ReleaseRequests();
+  // The market maker hears nothing more from the exchange.
+  bool loses_responses = false;
   // The next `count` requests of the type exceed the limit.
   void RejectNext(MessageType type, int count) {
     rejects_ = {.type = type, .count = count};
@@ -76,6 +78,13 @@ class Pit final : public ExchangeSink {
     message.header = HeaderFor<Message>(1, 0);
     const auto bytes = AsBytes(message);
     responses_.emplace_back(bytes.begin(), bytes.end());
+    Deliver();
+  }
+
+  // A packet of the future's line A, made up by the test.
+  void ReceivePacket(std::span<const std::byte> packet) {
+    packets_.push_back({.stream = FeedStream::kLineA,
+                        .bytes = Bytes(packet.begin(), packet.end())});
     Deliver();
   }
 
@@ -91,6 +100,9 @@ class Pit final : public ExchangeSink {
   [[nodiscard]] const HotPath& maker() const { return *maker_; }
   [[nodiscard]] const Exchange& exchange() const { return exchange_; }
   [[nodiscard]] bool is_connected() const { return is_connected_; }
+  // The market maker has asked for the end of the connection, but requests are
+  // still held.
+  [[nodiscard]] bool wants_to_close() const { return wants_to_close_; }
   // The market maker's quotes that rest at the exchange, of 12.
   [[nodiscard]] int resting_quotes() const;
   // What the exchange's trades add up to.

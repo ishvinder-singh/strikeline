@@ -46,8 +46,10 @@ MakerInvariants::MakerInvariants(const SimConfig& config)
       limit_window_(config.world.throttle_window),
       positions_(option_count_ + 1),
       known_positions_(option_count_ + 1),
-      delays_vary_too_much_(config.maker.jitter_allowance == 0 &&
-                            config.delay_jitter > 0) {}
+      has_allowance_(config.maker.jitter_allowance > 0 ||
+                     config.delay_jitter == 0),
+      // Hardly any random delay is 20 times as long as their mean.
+      largest_delay_(config.delay_tcp + 20 * config.delay_jitter) {}
 
 void MakerInvariants::OnRecord(const Record& record) {
   switch (record.type) {
@@ -64,7 +66,7 @@ void MakerInvariants::OnRecord(const Record& record) {
         if (type == MessageType::kDeleteAllQuotes) all_deleted_ = true;
         if (type == MessageType::kMassQuote) all_deleted_ = false;
       } else if (reason == RejectReason::kThrottled) {
-        if (!delays_vary_too_much_)
+        if (has_allowance_ && record.time > stalled_until_)
           Fail("limit", record.time, "a message was over the limit");
       } else if (reason != RejectReason::kQuotesBlocked) {
         Fail("message", record.time,
@@ -78,9 +80,12 @@ void MakerInvariants::OnRecord(const Record& record) {
         protected_until_ = record.time + limit_window_;
       must_check_ = true;
       break;
+    case RecordType::kResponseReceived:
+      last_received_ = BodyOf<ResponseReceived>(record).seq;
+      must_check_ = true;
+      break;
     case RecordType::kQuoteChange:
     case RecordType::kRequestSent:
-    case RecordType::kResponseReceived:
     case RecordType::kMakerStateChange:
       must_check_ = true;
       break;
@@ -113,6 +118,8 @@ void MakerInvariants::OnMatch(TimeNs now, const MatchMade& match) {
 void MakerInvariants::OnConnected() {
   next_request_ = 1;
   decoder_.Reset();
+  last_response_ = 0;
+  last_received_ = 0;
 }
 
 void MakerInvariants::OnRequest(TimeNs now,
@@ -161,8 +168,10 @@ std::string MakerInvariants::FindErrorIn(
 void MakerInvariants::OnResponse(std::span<const std::byte> bytes) {
   const bool is_readable =
       decoder_.Feed(bytes, [this](std::span<const std::byte> message) {
-        if (Load<MessageHeader>(message).type != MessageType::kFill)
-          return true;
+        const auto header = Load<MessageHeader>(message);
+        if (header.type != MessageType::kServerHeartbeat)
+          last_response_ = header.seq;
+        if (header.type != MessageType::kFill) return true;
         const auto fill = Load<Fill>(message);
         if ((fill.header.flags & kResent) != 0) return true;
         fills_.push_back(
@@ -222,10 +231,23 @@ void MakerInvariants::CheckPositions(TimeNs now, const HotPath& maker) {
 
 void MakerInvariants::CheckQuotes(TimeNs now, const HotPath& maker,
                                   const Exchange& exchange) {
+  const OrderState& orders = maker.orders();
+  const bool nothing_is_on_its_way =
+      last_received_ == last_response_ && !orders.HasRequestsInFlight();
   for (std::size_t i = 1; i <= option_count_; ++i) {
     const auto option = static_cast<InstrumentId>(i);
     for (const Side side : kSides) {
       const Order* const quote = exchange.FindQuote(kMaker, option, side);
+      if (nothing_is_on_its_way) {
+        const Qty believed = orders.Acknowledged(option, side).qty;
+        const Qty resting = quote == nullptr ? 0 : quote->qty;
+        if (believed != resting) {
+          Fail("quotes", now,
+               "the market maker believes in " + std::to_string(believed) +
+                   " contracts of the " + NameOf(option, side) + ", but " +
+                   std::to_string(resting) + " rest");
+        }
+      }
       if (quote == nullptr) continue;
       if (all_deleted_)
         Fail("delete_all", now, "the " + NameOf(option, side) + " still rests");
@@ -237,7 +259,7 @@ void MakerInvariants::CheckQuotes(TimeNs now, const HotPath& maker,
              "a trade with the " + NameOf(option, side) +
                  " would make the position " + std::to_string(position));
       }
-      if (!maker.orders().MayRest(option, side, quote->price, quote->qty)) {
+      if (!orders.MayRest(option, side, quote->price, quote->qty)) {
         Fail("quotes", now,
              "the market maker does not know that the " + NameOf(option, side) +
                  " rests at " + std::to_string(quote->price.units()));
@@ -250,19 +272,27 @@ void MakerInvariants::CheckQuotes(TimeNs now, const HotPath& maker,
 
 void MakerInvariants::OnHarm(TimeNs until) {
   harmed_until_ = std::max(harmed_until_, until);
-  has_recovered_ = false;
+  next_look_ = harmed_until_;
+}
+
+// All messages of that time arrive at once. In the window that follows, the
+// exchange counts more of them than the market maker does.
+void MakerInvariants::OnStall(TimeNs until) {
+  stalled_until_ =
+      std::max(stalled_until_, until + limit_window_ + largest_delay_);
 }
 
 void MakerInvariants::CheckRecovery(TimeNs now, TimeNs allowed,
                                     bool books_are_complete,
                                     const HotPath& maker,
                                     const Exchange& exchange) {
-  if (has_recovered_ || now < harmed_until_) return;
+  if (now < next_look_) return;
   if (books_are_complete && HasRecovered(now, maker, exchange)) {
-    has_recovered_ = true;
-  } else if (now - harmed_until_ > allowed) {
+    recovered_at_ = now;
+    next_look_ = now + kSecond;
+  } else if (now - std::max(recovered_at_, harmed_until_) > allowed) {
     Fail("recovery", now,
-         "the market maker has not quoted since the last fault, its state is " +
+         "the market maker has not quoted for too long, its state is " +
              std::to_string(static_cast<int>(maker.state())));
   }
 }

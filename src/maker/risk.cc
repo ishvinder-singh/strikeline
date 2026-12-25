@@ -55,9 +55,10 @@ std::optional<Hedge> FindHedge(double delta, double band, Price best_bid,
   const double qty = std::floor(std::min(std::abs(delta), kMaxQty) + 0.5);
   constexpr std::int32_t kTick = TickOf(Product::kFuture);
   const bool sells = delta > 0;
+  const std::int32_t price = sells ? std::max(best_bid.units() - kTick, kTick)
+                                   : best_ask.units() + kTick;
   return Hedge{.side = sells ? Side::kAsk : Side::kBid,
-               .price = sells ? Price(best_bid.units() - kTick)
-                              : Price(best_ask.units() + kTick),
+               .price = Price(price),
                .qty = static_cast<Qty>(qty)};
 }
 

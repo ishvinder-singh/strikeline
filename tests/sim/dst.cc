@@ -84,8 +84,11 @@ std::vector<std::string> RequiredSituations() {
       "quote status 4",  // would have crossed
       "reject 3",        // over the limit
       "reject 7",        // while the exchange's protection blocks quotes
-      "fill",           "resent fill",
-      "quotes deleted", "rejected deletion of all"};
+      "fill",
+      "resent fill",
+      "hedge",
+      "quotes deleted",
+      "rejected deletion of all"};
   for (const FeedState state :
        {FeedState::kWaiting, FeedState::kInSync, FeedState::kGap}) {
     names.emplace_back(NameOf(state));
@@ -144,6 +147,7 @@ class WatchedMaker final : public MakerClient {
       ++situations_["reject " + std::to_string(static_cast<int>(reason))];
     } else if (header.type == MessageType::kFill) {
       ++situations_[(header.flags & kResent) != 0 ? "resent fill" : "fill"];
+      if (Load<Fill>(message).is_quote == 0) ++situations_["hedge"];
     } else if (header.type == MessageType::kQuotesDeleted) {
       ++situations_["quotes deleted"];
     } else if (header.type == MessageType::kMassQuoteAck) {

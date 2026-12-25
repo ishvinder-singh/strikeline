@@ -279,9 +279,17 @@ TEST(Codec, StopsWhenTheReceiverAsksForIt) {
     AppendBytes(stream, Heartbeat{.header = HeaderFor<Heartbeat>(seq, 0)});
   StreamDecoder decoder(Sender::kClient);
   int messages = 0;
-  EXPECT_FALSE(decoder.Feed(stream, [&messages](std::span<const std::byte>) {
+  const auto count = [&messages](std::span<const std::byte>) {
     return ++messages < 2;
-  }));
+  };
+  EXPECT_FALSE(decoder.Feed(stream, count));
+  EXPECT_EQ(messages, 2);
+  // The rest of the stream is lost, so what follows would make no sense.
+  messages = 0;
+  EXPECT_FALSE(decoder.Feed(stream, count));
+  EXPECT_EQ(messages, 0);
+  decoder.Reset();
+  EXPECT_FALSE(decoder.Feed(stream, count));
   EXPECT_EQ(messages, 2);
 }
 

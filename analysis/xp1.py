@@ -2,6 +2,15 @@
 
   uv run xp1.py [SEEDS [DURATION]]   by default 20 seeds of 60s
 
+Expected before the first run:
+  a. No policy wins everywhere.
+  b. If the sniper may send many messages and the market maker few, reserve_delete beats worst_first. If the sniper
+     may send few, it loses to it.
+  c. If the messages suffice to replace all quotes after each move, worst_first, reserve_delete and cost_based differ
+     little.
+  d. A deferral takes away most of the loss to snipers if the market maker has many messages and the sniper is faster,
+     and little of it if the market maker has none left.
+
 Writes results/xp1.csv, the raw results, and results/xp1.md and results/xp1.png, what they show.
 """
 
@@ -20,8 +29,10 @@ LIMITS = [15, 25, 50, 200]
 SNIPER_LIMITS = [20, 500]
 LATENCIES = ["20us", "40us"]
 DEFERRALS = ["0us", "100us", "1ms"]
+FUTURE_TICK = 50
 KEPT = ["ordinary_trades", "ordinary_edge", "sniper_trades", "sniper_edge", "duration", "sides", "live_time",
-        "good_live_time", "stale_time", "episodes", "hit_episodes", "median_episode", "p99_episode"]  # fmt: skip
+        "good_live_time", "stale_time", "episodes", "hit_episodes", "median_episode", "p99_episode",
+        "hedge_contracts", "hedge_ticks"]  # fmt: skip
 
 
 def run_cell(cell, seeds, duration):
@@ -43,33 +54,37 @@ def describe(runs):
     seconds = sum(run["duration"] for run in runs) / 1e9
     earned = sum(run["ordinary_edge"] for run in runs) / seconds
     lost = -sum(run["sniper_edge"] for run in runs) / seconds
-    return earned, lost, *shares(runs)
+    hedging = FUTURE_TICK * sum(run["hedge_ticks"] for run in runs) / seconds
+    return earned, lost, hedging, *shares(runs)
 
 
 def report(cells):
     markets = list(itertools.product(LIMITS, SNIPER_LIMITS, LATENCIES, DEFERRALS))
     lines = [
-        "| Limit | Sniper limit | Latency | Deferral | " + " | ".join(POLICIES) + " | Best | Lead over the second |",
-        "|---:|---:|---:|---:|" + "---:|" * len(POLICIES) + "---|---|",
+        "| Limit | Sniper limit | Latency | Deferral | " + " | ".join(POLICIES) + " | Best |",
+        "|---:|---:|---:|---:|" + "---:|" * len(POLICIES) + "---|",
     ]
     details = [
-        "| Limit | Sniper limit | Latency | Deferral | Policy | Flow edge | Pick-off loss | Good live share | Stale share |",
-        "|---:|---:|---:|---:|---|---:|---:|---:|---:|",
+        "| Limit | Sniper limit | Latency | Deferral | Policy | Flow edge | Pick-off loss | Hedging | Good live share | Stale share |",
+        "|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|",
     ]
     means = np.empty((len(markets), len(POLICIES)))
     for row, market in enumerate(markets):
         edges = {policy: [captured_edge(run) for run in cells[(*market, policy)]] for policy in POLICIES}
         means[row] = [np.mean(edges[policy]) for policy in POLICIES]
-        second, best = [POLICIES[i] for i in np.argsort(means[row], kind="stable")[-2:]]
-        low, high = interval(np.subtract(edges[best], edges[second]))
-        name = best if low > 0 else f"{best} or {second}"
+        best = POLICIES[np.argmax(means[row])]
+        leads = {policy: interval(np.subtract(edges[best], edges[policy])) for policy in POLICIES}
+        # The best one's lead over itself is 0.
+        name = ", ".join(policy for policy in POLICIES if leads[policy][0] <= 0)
         columns = " | ".join(str(part) for part in market)
         lines.append(
-            f"| {columns} | " + " | ".join(f"{mean:,.0f}" for mean in means[row]) + f" | {name} | {low:,.0f} to {high:,.0f} |"
+            f"| {columns} | " + " | ".join(f"{mean:,.0f}" for mean in means[row]) + f" | {name} |"
         )
         for policy in POLICIES:
-            earned, lost, live, stale = describe(cells[(*market, policy)])
-            details.append(f"| {columns} | {policy} | {earned:,.0f} | {lost:,.0f} | {live:.1%} | {stale:.3%} |")
+            earned, lost, hedging, live, stale = describe(cells[(*market, policy)])
+            details.append(
+                f"| {columns} | {policy} | {earned:,.0f} | {lost:,.0f} | {hedging:,.0f} | {live:.1%} | {stale:.3%} |"
+            )
     return markets, means, lines, details
 
 
@@ -109,12 +124,14 @@ def main():
     write_csv("xp1.csv", [run for key in keys for run in cells[key]])
     markets, means, lines, details = report(cells)
     text = [
-        f"Captured edge in price units per second, the mean of {seeds} seeds of {duration}. The lead is a 95% bootstrap",
-        "interval over the seeds. If it includes 0, both policies are named.",
+        f"Captured edge in price units per second, the mean of {seeds} seeds of {duration}. `Best` names the policy with",
+        "the highest mean, and every other one if the 95% bootstrap interval of the difference to it, over the seeds,",
+        f"includes 0. In {len(markets)} markets, some of the single names will be chance.",
         "",
         *lines,
         "",
-        "Where the captured edge comes from:",
+        "Where the captured edge comes from. The cost of hedging, measured from the middle of the future's prices, is not",
+        "part of it.",
         "",
         *details,
     ]

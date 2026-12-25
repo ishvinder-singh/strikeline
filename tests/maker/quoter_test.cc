@@ -426,6 +426,9 @@ TEST(Hedger, HedgesOutsideTheBand) {
   EXPECT_EQ(buy.qty, 31);
   EXPECT_EQ(buy.price, Price(500'100));
   EXPECT_EQ(hedge(1e9).value_or(Hedge{}).qty, 10'000);
+  // No price below one tick.
+  EXPECT_EQ(FindHedge(30, 25, Price(50), Price(100)).value_or(Hedge{}).price,
+            Price(50));
 }
 
 TEST(EdgeRate, FadesOnlyWhileQuoting) {

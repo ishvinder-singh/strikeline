@@ -248,7 +248,8 @@ void Simulator::OnFault(const Fault& fault) {
     const CoreScope core(true);
     world_.exchange().SendSnapshot(now_, Product::kFuture, *this);
   } else {
-    if (fault.type == FaultType::kStall) maker_invariants_.OnStall();
+    if (fault.type == FaultType::kStall)
+      maker_invariants_.OnStall(now_ + fault.duration);
     network_.Begin(fault);
   }
 }

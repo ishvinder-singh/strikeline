@@ -183,15 +183,16 @@ bool RunOnce(const SimInput& input, bool shrink, bool summary) {
 
 int Main(std::span<char* const> arguments) {
   const Options options = ReadOptions(arguments);
-  SimInput input = ReadScenario(options.scenario, options.settings);
-  input.commit = kCommit;
-  const std::int64_t own_seed = input.config.world.seed;
+  SimInput scenario = ReadScenario(options.scenario, options.settings);
+  scenario.commit = kCommit;
+  const std::int64_t own_seed = scenario.config.world.seed;
   const auto [first, last] =
       options.seeds.value_or(SeedRange{.first = own_seed, .last = own_seed});
-  if (!input.config.journal.empty() && first != last)
+  if (!scenario.config.journal.empty() && first != last)
     throw UserError("a journal can hold only one run");
   int failed = 0;
   for (std::int64_t seed = first; seed <= last; ++seed) {
+    SimInput input = scenario;
     input.config.world.seed = seed;
     if (options.draw)
       DrawSettings(static_cast<std::uint64_t>(seed), input.config);

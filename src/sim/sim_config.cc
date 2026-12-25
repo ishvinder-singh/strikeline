@@ -40,7 +40,7 @@ std::string CheckSimConfig(const SimConfig& sim) {
 }
 
 void DrawSettings(std::uint64_t seed, SimConfig& sim) {
-  constexpr std::uint32_t kSettingNumbers = 101;  // a component of Random
+  constexpr std::uint32_t kSettingNumbers = 102;  // a component of Random
   Random random(seed, kSettingNumbers, 0);
   // The same number of draws for every seed.
   const auto draw = [&random](std::int64_t low, std::int64_t high) {
