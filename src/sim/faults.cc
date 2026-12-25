@@ -48,6 +48,14 @@ const Rule& RuleOf(FaultType type) {
   return *std::ranges::find(kRules, type, &Rule::type);
 }
 
+// Null for an unknown name.
+const Rule* FindRule(std::string_view name) {
+  for (const Rule& rule : kRules) {
+    if (rule.name == name) return &rule;
+  }
+  return nullptr;
+}
+
 std::string ReadLines(std::string_view text, const Rule& rule, Fault& fault) {
   fault.line_a = text == "a" || text == "ab";
   fault.line_b = text == "b" || text == "ab";
@@ -89,8 +97,8 @@ std::string ReadFaults(std::string_view text, std::vector<Fault>& faults) {
     Fault fault;
     std::string error = ParseTime(fields[0], fault.start);
     if (!error.empty()) return error;
-    const auto* const rule = std::ranges::find(kRules, fields[1], &Rule::name);
-    if (rule == kRules.end()) return "unknown fault " + Quote(fields[1]);
+    const Rule* const rule = FindRule(fields[1]);
+    if (rule == nullptr) return "unknown fault " + Quote(fields[1]);
     fault.type = rule->type;
     error = ReadLines(fields[2], *rule, fault);
     if (error.empty()) error = ReadSize(fields[3], *rule, fault);

@@ -63,18 +63,19 @@ std::string Parse(std::string_view text, double& number) {
 }
 
 std::string ParseTime(std::string_view text, TimeNs& time) {
-  const auto* const unit = std::ranges::find_if(
-      kUnits, [text](const Unit& u) { return text.ends_with(u.name); });
-  std::int64_t count = 0;
-  if (unit == kUnits.end() ||
-      !ParseWhole(Trim(text.substr(0, text.size() - unit->name.size())),
-                  count)) {
-    return Quote(text) + " is not a whole number with a unit (ns, us, ms, s)";
+  for (const Unit& unit : kUnits) {
+    std::int64_t count = 0;
+    if (!text.ends_with(unit.name) ||
+        !ParseWhole(Trim(text.substr(0, text.size() - unit.name.size())),
+                    count)) {
+      continue;
+    }
+    if (count < 0 || count > std::numeric_limits<TimeNs>::max() / unit.size)
+      return Quote(text) + " is out of range";
+    time = count * unit.size;
+    return {};
   }
-  if (count > std::numeric_limits<TimeNs>::max() / unit->size || count < 0)
-    return Quote(text) + " is out of range";
-  time = count * unit->size;
-  return {};
+  return Quote(text) + " is not a whole number with a unit (ns, us, ms, s)";
 }
 
 std::string Format(std::int64_t number) { return FormatNumber(number); }

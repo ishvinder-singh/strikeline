@@ -1,6 +1,5 @@
 #include "sim/invariants.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -28,7 +27,8 @@ using ::testing::HasSubstr;
 
 // The violated invariant, or "none".
 std::string Name(const Invariants& invariants) {
-  return invariants.violation() ? invariants.violation()->invariant : "none";
+  const auto& violation = invariants.violation();
+  return violation ? violation->invariant : "none";
 }
 
 Record Request(TimeNs time, MessageType type = MessageType::kMassQuote,

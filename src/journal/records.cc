@@ -191,8 +191,10 @@ std::string Quote(std::string_view text) {
 
 // Null for an unknown type.
 const Layout* FindLayout(RecordType type) {
-  const auto* const layout = std::ranges::find(kLayouts, type, &Layout::type);
-  return layout == kLayouts.end() ? nullptr : &*layout;
+  for (const Layout& layout : kLayouts) {
+    if (layout.type == type) return &layout;
+  }
+  return nullptr;
 }
 
 }  // namespace

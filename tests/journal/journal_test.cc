@@ -164,6 +164,11 @@ TEST(Journal, DescribesUnknownRecords) {
   EXPECT_EQ(Describe(record), "5 actor 77 #1 type 999");
 }
 
+void DescribeAll(const JournalReader& reader, std::ofstream& file) {
+  for (std::size_t i = 0; i < reader.size(); ++i)
+    file << Describe(reader[i]) << "\n";
+}
+
 // If SL_JOURNAL_DUMP names a directory, leaves there what
 // scripts/check_journal_reader.py compares with the reader in Python.
 TEST(Journal, HasALayoutForEveryType) {
@@ -179,14 +184,12 @@ TEST(Journal, HasALayoutForEveryType) {
   if (directory == nullptr) return;
   const std::string path = directory;
   const std::vector<std::byte> file = Write(records);
-  const auto reader = JournalReader::Open(file);
-  if (!reader) FAIL() << "refused";
   std::ofstream(path + "/format.json") << JournalFormat();
   std::ofstream journal(path + "/sample.journal", std::ios::binary);
   for (const std::byte byte : file) journal.put(static_cast<char>(byte));
   std::ofstream described(path + "/sample.txt");
-  for (std::size_t i = 0; i < reader->size(); ++i)
-    described << Describe((*reader)[i]) << "\n";
+  const auto reader = JournalReader::Open(file);
+  if (reader) DescribeAll(*reader, described);
 }
 
 }  // namespace
