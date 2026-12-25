@@ -26,13 +26,19 @@ target_compile_definitions(base_test PRIVATE SL_TEST_DATA="${CMAKE_CURRENT_SOURC
 sl_test(protocol_test LINKS sl_protocol SOURCES protocol/codec_test.cc protocol/describe.cc)
 
 sl_test(book_test LINKS sl_book SOURCES book/order_book_test.cc)
+sl_test(exchange_test LINKS sl_exchange SOURCES
+  exchange/exchange_test.cc exchange/exchange_vs_reference_test.cc exchange/feed_checker.cc exchange/feed_test.cc
+  exchange/message_dump.cc exchange/session_test.cc exchange/test_market.cc protocol/describe.cc
+  reference/reference_exchange.cc)
 
 if(NOT EMSCRIPTEN)
   find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
   add_test(NAME script.layering COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_layering.py)
+  add_test(NAME script.python_decoder COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/decode_protocol.py
+    --record $<TARGET_FILE:exchange_test>)
   # Sanitizers add calls of their own, so the symbols of such a build say nothing.
   if(NOT SL_SANITIZE)
     add_test(NAME script.symbols COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_symbols.py
-      $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol> $<TARGET_FILE:sl_book>)
+      $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol> $<TARGET_FILE:sl_book> $<TARGET_FILE:sl_exchange>)
   endif()
 endif()

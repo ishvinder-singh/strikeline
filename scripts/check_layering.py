@@ -11,6 +11,7 @@ RULES = {
     "base": (set(), 900),
     "protocol": ({"base"}, 600),
     "book": ({"base"}, 400),
+    "exchange": ({"base", "protocol", "book", "journal"}, 1400),
 }
 
 

@@ -10,3 +10,5 @@ sl_library(base SOURCES
   base/check.cc base/config.cc base/histogram.cc base/math_functions.cc base/random.cc)
 sl_library(protocol SOURCES protocol/feed_decoder.cc protocol/order_messages.cc LINKS sl_base)
 sl_library(book SOURCES book/order_book.cc LINKS sl_base)
+sl_library(exchange LINKS sl_base sl_protocol sl_book SOURCES
+  exchange/exchange.cc exchange/feed_publisher.cc exchange/matching.cc exchange/output_queue.cc)

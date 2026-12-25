@@ -12,3 +12,4 @@ endfunction()
 
 sl_fuzz_target(fuzz_config sl_base)
 sl_fuzz_target(fuzz_feed_packet sl_protocol sl_book)
+sl_fuzz_target(fuzz_order_stream sl_exchange)

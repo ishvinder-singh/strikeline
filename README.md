@@ -10,6 +10,9 @@ number of messages, and how fast a C++ system can do it.
 
 - The base library. Its maths functions and random numbers gave the same bits on every platform tested (macOS, Linux on
   two CPU types, WebAssembly).
+- The exchange: matching, mass quotes, message limits, protection for market makers, the data feed and order entry.
+  [docs/protocol.md](docs/protocol.md) describes its messages. A second, simpler exchange checks it: both get the same
+  random requests, and their answers, feeds and books must agree after each one.
 
 ## Build and test
 
