@@ -165,12 +165,13 @@ class Driver {
 
   NewOrder RandomOrder(ClientOrderId id) {
     const bool future = Chance(25);
-    NewOrder order = Buy(
-        id,
-        future ? kFutureId : static_cast<InstrumentId>(Pick(1, kOptionCount)),
-        future ? static_cast<std::int32_t>(50 * Pick(12, 28)) : OptionPrice(),
-        static_cast<Qty>(future ? Pick(1, 250) : Pick(1, 12)),
-        Chance(50) ? kDay : kIoc);
+    // One draw per statement: compilers may evaluate arguments in any order.
+    const auto instrument =
+        future ? kFutureId : static_cast<InstrumentId>(Pick(1, kOptionCount));
+    const auto price =
+        future ? static_cast<std::int32_t>(50 * Pick(12, 28)) : OptionPrice();
+    const auto qty = static_cast<Qty>(future ? Pick(1, 250) : Pick(1, 12));
+    NewOrder order = Buy(id, instrument, price, qty, Chance(50) ? kDay : kIoc);
     if (Chance(50)) order.side = Side::kAsk;
     if (Chance(1)) order.qty = Chance(50) ? 0 : 10'001;
     if (Chance(1)) order.instrument = kOptionCount + 1;

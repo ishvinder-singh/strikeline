@@ -40,7 +40,7 @@ class Driver {
   Driver(std::uint64_t seed, std::set<std::string>& seen)
       : random_(seed, 0, 0),
         loss_(static_cast<double>(Pick(0, 4)) * 0.1),
-        max_delay_(Pick(0, 1) * Pick(1, 400)),
+        max_delay_(Pick(0, 1) == 0 ? 0 : Pick(1, 400)),
         steps_per_snapshot_(Pick(0, 1) == 0 ? 7 : 500),
         seen_(seen) {}
 
@@ -91,9 +91,10 @@ class Driver {
       if (!entries.empty()) SendOnLines(tape_.EnterQuotes(entries));
     } else if (choice <= 700) {
       const auto option = static_cast<InstrumentId>(Pick(1, kOptionCount));
-      SendOnLines(tape_.EnterOrder(
-          Buy(0, option, static_cast<std::int32_t>(10 * Pick(5, 12)),
-              static_cast<Qty>(Pick(1, 8)), Pick(0, 1) == 0 ? kDay : kIoc)));
+      const auto price = static_cast<std::int32_t>(10 * Pick(5, 12));
+      const auto qty = static_cast<Qty>(Pick(1, 8));
+      const TimeInForce tif = Pick(0, 1) == 0 ? kDay : kIoc;
+      SendOnLines(tape_.EnterOrder(Buy(0, option, price, qty, tif)));
     } else if (choice <= 998) {
       SendOnLines(tape_.Heartbeat());
     } else {
