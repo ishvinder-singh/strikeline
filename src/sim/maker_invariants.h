@@ -75,7 +75,7 @@ class MakerInvariants {
   void OnMatch(TimeNs now, const MatchMade& match);
   void CheckPositions(TimeNs now, const HotPath& maker);
   void CheckQuotes(TimeNs now, const HotPath& maker, const Exchange& exchange);
-  [[nodiscard]] bool HasRecovered(const HotPath& maker,
+  [[nodiscard]] bool HasRecovered(TimeNs now, const HotPath& maker,
                                   const Exchange& exchange) const;
   void Fail(std::string invariant, TimeNs now, std::string what);
 
@@ -83,6 +83,7 @@ class MakerInvariants {
   std::size_t max_entries_;
   std::int64_t max_position_;
   bool has_messages_to_spare_;  // enough to replace all quotes twice
+  TimeNs limit_window_;
 
   std::optional<Violation> violation_;
   bool must_check_ = false;
@@ -91,6 +92,7 @@ class MakerInvariants {
   std::vector<std::int64_t> positions_;  // from the records of its matches
   std::vector<LoggedFill> fills_;        // from the messages about them
   bool all_deleted_ = false;             // and no mass quote since
+  TimeNs protected_until_ = 0;           // see HasRecovered
   std::uint32_t next_request_ = 1;
   StreamDecoder decoder_{Sender::kExchange};
 

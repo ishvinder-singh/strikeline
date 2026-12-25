@@ -43,6 +43,7 @@ MakerInvariants::MakerInvariants(const SimConfig& config)
       has_messages_to_spare_(
           static_cast<std::size_t>(config.world.throttle_limit) >=
           2 * ((option_count_ + max_entries_ - 1) / max_entries_)),
+      limit_window_(config.world.throttle_window),
       positions_(option_count_ + 1),
       known_positions_(option_count_ + 1),
       delays_vary_too_much_(config.maker.jitter_allowance == 0 &&
@@ -72,6 +73,11 @@ void MakerInvariants::OnRecord(const Record& record) {
       }
       break;
     }
+    case RecordType::kProtectionActed:
+      if (BodyOf<ProtectionActed>(record).participant == kMaker)
+        protected_until_ = record.time + limit_window_;
+      must_check_ = true;
+      break;
     case RecordType::kQuoteChange:
     case RecordType::kRequestSent:
     case RecordType::kResponseReceived:
@@ -252,7 +258,7 @@ void MakerInvariants::CheckRecovery(TimeNs now, TimeNs allowed,
                                     const HotPath& maker,
                                     const Exchange& exchange) {
   if (has_recovered_ || now < harmed_until_) return;
-  if (books_are_complete && HasRecovered(maker, exchange)) {
+  if (books_are_complete && HasRecovered(now, maker, exchange)) {
     has_recovered_ = true;
   } else if (now - harmed_until_ > allowed) {
     Fail("recovery", now,
@@ -261,10 +267,13 @@ void MakerInvariants::CheckRecovery(TimeNs now, TimeNs allowed,
   }
 }
 
-bool MakerInvariants::HasRecovered(const HotPath& maker,
+// If the messages suffice, nearly all quotes must rest. They may not suffice if
+// the exchange has just deleted all quotes to protect the market maker: to come
+// back takes messages from the same window.
+bool MakerInvariants::HasRecovered(TimeNs now, const HotPath& maker,
                                    const Exchange& exchange) const {
   if (maker.state() != MakerState::kQuoting) return false;
-  if (!has_messages_to_spare_) return true;
+  if (!has_messages_to_spare_ || now < protected_until_) return true;
   int wanted = 0;
   int resting = 0;
   for (std::size_t i = 1; i <= option_count_; ++i) {

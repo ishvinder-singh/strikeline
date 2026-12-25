@@ -48,8 +48,8 @@ sl_test(maker_test LINKS sl_sim SOURCES
   maker/pit.cc maker/quoter_test.cc)
 
 sl_test(sim_test LINKS sl_test_tools sl_scenario SOURCES
-  sim/faults_test.cc sim/feed_listener.cc sim/invariants_test.cc sim/network_test.cc sim/quoting_client.cc
-  sim/results_test.cc sim/simulator_test.cc
+  sim/faults_test.cc sim/feed_listener.cc sim/invariants_test.cc sim/maker_invariants_test.cc sim/network_test.cc
+  sim/quoting_client.cc sim/results_test.cc sim/simulator_test.cc
   sim/worked_example_test.cc)
 target_compile_definitions(sim_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
