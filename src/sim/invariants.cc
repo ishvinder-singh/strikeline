@@ -112,6 +112,10 @@ void Invariants::OnTrade(TimeNs now, const OrderExecute& trade) {
   if (!unpublished_.empty()) unpublished_.pop_front();
 }
 
+void Invariants::OnClientRestart() {
+  for (Channel& channel : channels_) channel.newest = {};
+}
+
 void Invariants::OnDelivery(Product channel, const PacketHeader& header) {
   PacketId& newest = channels_[IndexOf(channel)].newest;
   // The number of a snapshot packet counts something else.

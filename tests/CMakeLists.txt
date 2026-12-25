@@ -47,6 +47,9 @@ sl_test(world_test LINKS sl_world SOURCES
 sl_test(sim_test LINKS sl_test_tools sl_sim SOURCES
   sim/faults_test.cc sim/invariants_test.cc sim/network_test.cc sim/quoting_client.cc sim/simulator_test.cc)
 
+# Replaces operator new, so it is a program of its own.
+sl_test(alloc_test LINKS sl_sim SOURCES sim/alloc_test.cc)
+
 if(NOT EMSCRIPTEN)
   find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
   add_test(NAME script.layering COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_layering.py)

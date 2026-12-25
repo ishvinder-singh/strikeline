@@ -41,6 +41,8 @@ constexpr std::array kRules = {
     Rule{FaultType::kLostSnapshots, "F7", Lines::kNone, 20, 0, true},
     Rule{FaultType::kStall, "F8", Lines::kNone, 0, 50 * kMillisecond, false},
     Rule{FaultType::kCut, "F9", Lines::kNone, 1'000, 0, false},
+    Rule{FaultType::kPause, "F10", Lines::kNone, 0, 20 * kMillisecond, false},
+    Rule{FaultType::kClientRestart, "F11", Lines::kNone, 0, 0, false},
     Rule{FaultType::kRestart, "F12", Lines::kNone, 0, 0, false},
     Rule{FaultType::kSnapshot, "snapshot", Lines::kNone, 0, 0, false}};
 

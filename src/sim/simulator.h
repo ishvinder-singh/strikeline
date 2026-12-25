@@ -46,7 +46,8 @@ struct SimInput {
 //
 // The exchange works on one thing at a time, in the order of arrival. An order
 // or a message of the client takes it `exchange_cost`, and its effects happen
-// at the end of that time.
+// at the end of that time. The client works on one thing at a time too. It
+// decides at the beginning, and its messages leave at the end.
 class Simulator final : private ExchangeSink, private ClientSink {
  public:
   // `client` and `oracle` must outlive the simulator. `oracle` may be null.
@@ -68,14 +69,17 @@ class Simulator final : private ExchangeSink, private ClientSink {
   }
 
  private:
-  // The last four happen at the exchange, which may be busy at that time.
+  // The last four happen at the exchange. It may be busy at that time, and so
+  // may the client.
   enum class EventType : std::uint8_t {
     kFault,
-    kStart,  // the market opens
-    kConnect,
+    kStart,        // the market opens
+    kConnect,      // the client may connect
     kPacket,       // reaches the client
     kClientBytes,  // reach the client
     kClientEnd,    // the client learns that its connection has ended
+    kDeparture,    // a message leaves the client
+    kClientClose,  // the client ends its connection
     kConnected,
     kExchangeBytes,
     kExchangeEnd,
@@ -111,8 +115,12 @@ class Simulator final : private ExchangeSink, private ClientSink {
   void Push(Event event);
   void OnEvent(const Event& event);
   void OnFault(const Fault& fault);
-  void Connect();
+  void ScheduleConnect();
   void OnClientEnd(ConnectionId connection);
+  // Lets the client handle its next event, or its timer if none waits.
+  void RunClient();
+  void HandClientInput(const Event& input);
+  void RestartClient();
   std::size_t StoreBytes(std::span<const std::byte> bytes);
   // Sends bytes over a connection, `type` says to which end.
   void SendBytes(EventType type, ConnectionId connection,
@@ -161,6 +169,12 @@ class Simulator final : private ExchangeSink, private ClientSink {
   std::vector<std::vector<std::byte>> buffers_;  // used again and again
   std::vector<std::size_t> free_buffers_;
 
+  std::deque<Event> client_inputs_;    // that wait for the client
+  TimeNs client_free_ = 0;             // when it has finished its work
+  std::vector<std::size_t> outgoing_;  // buffers with its latest messages
+  bool client_repriced_ = false;       // during its latest work
+  bool client_closes_ = false;
+
   std::deque<Event> arrivals_;  // that wait for the exchange
   Work current_work_ = Work::kNone;
   TimeNs work_end_ = 0;  // when the effects of current_work_ happen
@@ -168,8 +182,9 @@ class Simulator final : private ExchangeSink, private ClientSink {
   std::array<Connection, kMaxConnections> connections_{};
   ConnectionId connection_ = 0;            // the client's latest
   std::optional<ConnectionId> logged_on_;  // as the exchange sees it
+  TimeNs connect_time_ = kNever;           // when the client does that next
   std::size_t cut_after_ = 0;              // so many bytes, or 0: no cut
-  TimeNs last_restart_ = 0;                // of the exchange
+  TimeNs last_restart_ = 0;  // of either side, or the end of a pause
 };
 
 }  // namespace strikeline

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/check.h"
 #include "base/config.h"
 #include "base/time.h"
 #include "base/types.h"
@@ -19,6 +20,7 @@
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
+#include "sim/core_scope.h"
 #include "sim/faults.h"
 #include "sim/invariants.h"
 #include "sim/network.h"
@@ -80,7 +82,8 @@ Simulator::Simulator(const SimInput& input, SimClient& client,
   }
   // After the faults, so that these can hit the first packets.
   Push({.type = EventType::kStart});
-  if (client_.wants_connection()) Push({.type = EventType::kConnect});
+  connect_time_ = 0;
+  Push({.type = EventType::kConnect});
 }
 
 void Simulator::Run() {
@@ -90,10 +93,11 @@ void Simulator::Run() {
                               ? FindWork()
                               : NextWork{work_end_, current_work_};
     const TimeNs exchange_timer = world_.exchange().NextTimer();
-    const TimeNs client_timer = client_.NextTimer();
+    const TimeNs client =
+        std::max({client_inputs_.empty() ? client_.NextTimer() : now_,
+                  client_free_, now_});
     // At the same time, the first in this list comes first.
-    const TimeNs time =
-        std::min({event, next.start, exchange_timer, client_timer});
+    const TimeNs time = std::min({event, next.start, exchange_timer, client});
     if (time > input_.config.world.duration) break;
     now_ = time;
     if (event == time) {
@@ -110,9 +114,10 @@ void Simulator::Run() {
         invariants_.OnExchangeIdle(now_, world_.exchange());
       }
     } else if (exchange_timer == time) {
+      const CoreScope core(true);
       world_.exchange().OnTimer(now_, *this);
     } else {
-      client_.OnTimer(now_, *this);
+      RunClient();
     }
   }
   if (!violation()) now_ = input_.config.world.duration;
@@ -140,6 +145,7 @@ bool Simulator::HadTimeToRecover() const {
 // Events
 
 void Simulator::Push(Event event) {
+  const CoreScope core(false);
   event.number = events_pushed_++;
   events_.push(event);
 }
@@ -148,6 +154,8 @@ std::size_t Simulator::StoreBytes(std::span<const std::byte> bytes) {
   if (free_buffers_.empty()) {
     free_buffers_.push_back(buffers_.size());
     buffers_.emplace_back();
+    // So that giving a buffer back never needs memory.
+    free_buffers_.reserve(buffers_.capacity());
   }
   const std::size_t index = free_buffers_.back();
   free_buffers_.pop_back();
@@ -160,27 +168,39 @@ void Simulator::OnEvent(const Event& event) {
     case EventType::kFault:
       OnFault(input_.faults[event.fault]);
       break;
-    case EventType::kStart:
+    case EventType::kStart: {
+      const CoreScope core(true);
       world_.Start(now_, *this);
       break;
+    }
     case EventType::kConnect:
-      Connect();
+      // Another one may have been scheduled in the meantime.
+      if (event.time == connect_time_) client_inputs_.push_back(event);
       break;
     case EventType::kPacket:
-      client_.OnFeedPacket(now_, event.channel, event.stream,
-                           buffers_[event.buffer], *this);
-      invariants_.OnDelivery(event.channel,
-                             Load<PacketHeader>(buffers_[event.buffer]));
-      free_buffers_.push_back(event.buffer);
-      CheckClientBook(event.channel);
+      if (event.channel == Product::kFuture) {
+        client_inputs_.push_back(event);
+      } else {
+        HandClientInput(event);
+        SL_CHECK(outgoing_.empty() && !client_closes_);
+      }
       break;
     case EventType::kClientBytes:
-      if (connections_[event.connection].client_open)
-        client_.OnOrderBytes(now_, buffers_[event.buffer], *this);
+    case EventType::kClientEnd:
+      client_inputs_.push_back(event);
+      break;
+    case EventType::kDeparture:
+      SendBytes(EventType::kExchangeBytes, event.connection,
+                buffers_[event.buffer]);
       free_buffers_.push_back(event.buffer);
       break;
-    case EventType::kClientEnd:
-      OnClientEnd(event.connection);
+    case EventType::kClientClose:
+      if (!connections_[event.connection].client_open) break;
+      if (!connections_[event.connection].cut)
+        SendEnd(EventType::kExchangeEnd, event.connection);
+      client_inputs_.push_back({.time = now_,
+                                .type = EventType::kClientEnd,
+                                .connection = event.connection});
       break;
     default:
       arrivals_.push_back(event);
@@ -193,7 +213,13 @@ void Simulator::OnFault(const Fault& fault) {
     cut_after_ = static_cast<std::size_t>(fault.count);
   } else if (fault.type == FaultType::kRestart) {
     arrivals_.push_back({.time = now_, .type = EventType::kRestart});
+  } else if (fault.type == FaultType::kPause) {
+    client_free_ = std::max(client_free_, now_) + fault.duration;
+    last_restart_ = client_free_;
+  } else if (fault.type == FaultType::kClientRestart) {
+    RestartClient();
   } else if (fault.type == FaultType::kSnapshot) {
+    const CoreScope core(true);
     world_.exchange().SendSnapshot(now_, Product::kFuture, *this);
   } else {
     network_.Begin(fault);
@@ -201,24 +227,102 @@ void Simulator::OnFault(const Fault& fault) {
 }
 
 void Simulator::CheckClientBook(Product channel) {
+  const CoreScope core(false);
   if (const auto belief = client_.BeliefAbout(channel))
     invariants_.OnClientBook(now_, channel, *belief);
 }
 
-// The client's connection
+// The client
 
-void Simulator::Connect() {
-  connection_ = static_cast<ConnectionId>((connection_ + 1) % kMaxConnections);
-  connections_[connection_] = {.client_open = true, .exchange_open = true};
-  arrivals_.push_back(
-      {.time = now_, .type = EventType::kConnected, .connection = connection_});
-  client_.OnConnected(now_, *this);
+void Simulator::RunClient() {
+  if (client_inputs_.empty()) {
+    const CoreScope core(true);
+    client_.OnTimer(now_, *this);
+  } else {
+    const Event input = client_inputs_.front();
+    client_inputs_.pop_front();
+    HandClientInput(input);
+  }
+  const SimConfig& config = input_.config;
+  client_free_ =
+      now_ + config.cost_event + (client_repriced_ ? config.cost_reprice : 0);
+  for (const std::size_t buffer : outgoing_) {
+    client_free_ += config.cost_message;
+    Push({.time = client_free_,
+          .type = EventType::kDeparture,
+          .connection = connection_,
+          .buffer = buffer});
+  }
+  if (client_closes_) {
+    Push({.time = client_free_,
+          .type = EventType::kClientClose,
+          .connection = connection_});
+  }
+  outgoing_.clear();
+  client_repriced_ = false;
+  client_closes_ = false;
+}
+
+void Simulator::HandClientInput(const Event& input) {
+  const CoreScope core(true);
+  switch (input.type) {
+    case EventType::kConnect:
+      connect_time_ = kNever;
+      if (!client_.wants_connection()) break;
+      connection_ =
+          static_cast<ConnectionId>((connection_ + 1) % kMaxConnections);
+      connections_[connection_] = {.client_open = true, .exchange_open = true};
+      Push({.time = now_,
+            .type = EventType::kConnected,
+            .connection = connection_});
+      client_.OnConnected(now_, *this);
+      break;
+    case EventType::kPacket:
+      client_.OnFeedPacket(now_, input.channel, input.stream,
+                           buffers_[input.buffer], *this);
+      invariants_.OnDelivery(input.channel,
+                             Load<PacketHeader>(buffers_[input.buffer]));
+      free_buffers_.push_back(input.buffer);
+      CheckClientBook(input.channel);
+      break;
+    case EventType::kClientBytes:
+      if (connections_[input.connection].client_open)
+        client_.OnOrderBytes(now_, buffers_[input.buffer], *this);
+      free_buffers_.push_back(input.buffer);
+      break;
+    default:
+      OnClientEnd(input.connection);
+      break;
+  }
+}
+
+void Simulator::ScheduleConnect() {
+  connect_time_ = now_ + kReconnectDelay;
+  Push({.time = connect_time_, .type = EventType::kConnect});
 }
 
 void Simulator::OnClientEnd(ConnectionId connection) {
   if (!std::exchange(connections_[connection].client_open, false)) return;
-  Push({.time = now_ + kReconnectDelay, .type = EventType::kConnect});
+  ScheduleConnect();
   client_.OnDisconnected(now_, *this);
+}
+
+void Simulator::RestartClient() {
+  for (const Event& input : client_inputs_) {
+    if (input.type == EventType::kPacket ||
+        input.type == EventType::kClientBytes) {
+      free_buffers_.push_back(input.buffer);
+    }
+  }
+  client_inputs_.clear();
+  client_free_ = now_;
+  Connection& connection = connections_[connection_];
+  if (std::exchange(connection.client_open, false) && !connection.cut)
+    SendEnd(EventType::kExchangeEnd, connection_);
+  ScheduleConnect();
+  client_.OnRestart(now_);
+  invariants_.OnClientRestart();
+  last_restart_ = now_;
 }
 
 void Simulator::SendBytes(EventType type, ConnectionId connection,
@@ -251,15 +355,11 @@ void Simulator::SendEnd(EventType type, ConnectionId connection) {
 }
 
 void Simulator::Send(std::span<const std::byte> message) {
-  SendBytes(EventType::kExchangeBytes, connection_, message);
+  const CoreScope core(false);
+  outgoing_.push_back(StoreBytes(message));
 }
 
-void Simulator::CloseConnection() {
-  const Connection& c = connections_[connection_];
-  if (!c.client_open) return;
-  if (!c.cut) SendEnd(EventType::kExchangeEnd, connection_);
-  OnClientEnd(connection_);
-}
+void Simulator::CloseConnection() { client_closes_ = true; }
 
 // The exchange
 
@@ -288,6 +388,7 @@ bool Simulator::TakesTime(Work work) const {
 }
 
 void Simulator::DoWork(Work work) {
+  const CoreScope core(true);
   switch (work) {
     case Work::kRelease:
       if (oracle_ != nullptr) oracle_->OnRelease(now_);
@@ -348,17 +449,20 @@ void Simulator::OnSessionEnd(ConnectionId connection) {
 
 std::size_t Simulator::Send(ConnectionId connection,
                             std::span<const std::byte> bytes) {
+  const CoreScope core(false);
   SendBytes(EventType::kClientBytes, connection, bytes);
   return bytes.size();
 }
 
 void Simulator::Close(ConnectionId connection) {
+  const CoreScope core(false);
   OnSessionEnd(connection);
   if (!connections_[connection].cut) SendEnd(EventType::kClientEnd, connection);
 }
 
 void Simulator::SendPacket(Product channel, FeedStream stream,
                            std::span<const std::byte> packet) {
+  const CoreScope core(false);
   const auto kind = Load<PacketHeader>(packet).kind;
   if (kind == PacketKind::kIncremental && stream == FeedStream::kLineA)
     invariants_.OnIncrementalPacket(now_, channel, packet, world_.exchange());
@@ -374,6 +478,8 @@ void Simulator::SendPacket(Product channel, FeedStream stream,
 }
 
 void Simulator::Journal(const Record& record) {
+  const CoreScope core(false);
+  if (record.type == RecordType::kRepriced) client_repriced_ = true;
   journal_.Append(record);
   invariants_.OnRecord(record);
 }

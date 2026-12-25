@@ -90,6 +90,8 @@ SimInput ExampleInput(const char* moves, const char* trades) {
   world.quoter_noise = 0;
   world.duration = 310 * kMillisecond;
   input.config.delay_jitter = 0;
+  input.config.cost_event = 0;
+  input.config.cost_message = 0;
   SL_CHECK(CheckWorldConfig(world).empty());
   SL_CHECK(ReadMoves(moves, input.script).empty());
   SL_CHECK(ReadTrades(trades, world, input.script).empty());
@@ -170,6 +172,8 @@ SimInput BusyInput(std::uint64_t seed, const char* profile) {
   world.duration = 2 * kSecond;
   if (seed % 2 == 0) world.deferral = 200 * kMicrosecond;
   if (seed % 3 == 0) config.delay_jitter = 20 * kMicrosecond;
+  config.cost_event = 0;
+  config.cost_message = 0;
   config.profile = profile;
   input.faults = DrawFaults(profile, seed, world.duration);
   input.commit = "0123456789012345678901234567890123456789";
@@ -198,7 +202,7 @@ TEST(Sim, SameSeedSameJournal) {
             HashJournal(first.simulator->journal()));
   // The same on every platform. It changes with every change of the behaviour
   // or of the journal's format.
-  EXPECT_EQ(HashJournal(first.simulator->journal()), 14263210698328246062u);
+  EXPECT_EQ(HashJournal(first.simulator->journal()), 1989429762790330686u);
 }
 
 TEST(Journal, ContainsFullConfig) {
@@ -325,7 +329,7 @@ TEST(Sim, HoldsItsInvariantsInHostileRuns) {
   Coverage coverage;
   RunSeeds("hostile", 80, coverage);
   if (FixedSeed() != 0) return;
-  EXPECT_EQ(coverage.faults.size(), 10u);
+  EXPECT_EQ(coverage.faults.size(), 12u);
   for (const char* const name :
        {"matches", "protection", "silence", "audits", "epochs",
         "gaps closed by a line", "gaps closed by a snapshot",
@@ -372,6 +376,7 @@ class ScriptedClient final : public SimClient {
   void OnDisconnected(TimeNs now, ClientSink& /*sink*/) override {
     Log(now, "disconnected");
   }
+  void OnRestart(TimeNs now) override { Log(now, "restarted"); }
   [[nodiscard]] std::optional<Belief> BeliefAbout(
       Product /*channel*/) const override {
     return std::nullopt;
@@ -491,6 +496,52 @@ TEST(Sim, EachEndLearnsThatTheOtherHasClosed) {
   EXPECT_EQ(other.log()[3], "140010000 connected");
 }
 
+// Its first message leaves 2 us after the event, the others 1 us apart. What
+// arrives meanwhile waits.
+TEST(Sim, ClientNeedsTimeForItsWork) {
+  SimInput input = ConnectionInput("");
+  input.config.cost_event = 1'500;
+  input.config.cost_message = 500;
+  ScriptedClient client(
+      {{.time = kMillisecond, .message = LogonBytes()},
+       {.time = 2 * kMillisecond, .message = Bytes(2, DeleteAllQuotes{})},
+       {.time = 2 * kMillisecond, .message = Bytes(3, DeleteAllQuotes{})},
+       {.time = 2 * kMillisecond, .message = {}}});
+  Simulator simulator(input, client);
+  simulator.Run();
+  // 10 us on the way, 0.5 us at the exchange.
+  EXPECT_THAT(TimesOf<RequestHandled>(simulator),
+              ElementsAre(2'012'500, 2'014'500));
+  // The connection ends 1.5 us after the last event began.
+  EXPECT_THAT(TimesOf<ConnectionChange>(simulator),
+              ElementsAre(1'012'500, 2'015'500));
+}
+
+TEST(Sim, ClientPausesAndRestarts) {
+  {
+    ScriptedClient client(
+        {{.time = kMillisecond, .message = LogonBytes()},
+         {.time = 2 * kMillisecond, .message = Bytes(2, DeleteAllQuotes{})}});
+    Simulator simulator(ConnectionInput("1005us, F10, -, 5ms"), client);
+    simulator.Run();
+    // The answer to the logon waits, and so does the timer.
+    EXPECT_THAT(client.log(), ElementsAre("0 connected", HasSubstr("6005000 "),
+                                          HasSubstr("6025500 ")));
+  }
+  ScriptedClient client(
+      {{.time = kMillisecond, .message = LogonBytes()},
+       {.time = 120 * kMillisecond, .message = LogonBytes()}});
+  Simulator simulator(ConnectionInput("10ms, F11, -, -"), client);
+  simulator.Run();
+  EXPECT_THAT(
+      client.log(),
+      ElementsAre("0 connected", HasSubstr("1020500 "), "10000000 restarted",
+                  "110000000 connected", HasSubstr("120020500 ")));
+  // The exchange learns that the old connection has ended.
+  EXPECT_THAT(TimesOf<ConnectionChange>(simulator),
+              ElementsAre(1'010'500, 10'010'000, 120'010'500));
+}
+
 // A client without books never recovers. It gets 3 s, and some more for the
 // delays, after the last harm.
 TEST(Sim, DemandsRecoveryAfterTheLastHarm) {
@@ -596,6 +647,7 @@ class NaiveClient final : public SimClient {
   }
   void OnTimer(TimeNs /*now*/, ClientSink& /*sink*/) override {}
   [[nodiscard]] TimeNs NextTimer() const override { return kNever; }
+  void OnRestart(TimeNs /*now*/) override {}
   [[nodiscard]] std::optional<Belief> BeliefAbout(
       Product channel) const override {
     if (channel != Product::kFuture) return std::nullopt;

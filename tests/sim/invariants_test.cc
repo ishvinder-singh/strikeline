@@ -217,6 +217,7 @@ class StubClient final : public SimClient {
                     ClientSink& /*sink*/) override {}
   void OnTimer(TimeNs /*now*/, ClientSink& /*sink*/) override {}
   [[nodiscard]] TimeNs NextTimer() const override { return kNever; }
+  void OnRestart(TimeNs /*now*/) override {}
   [[nodiscard]] std::optional<Belief> BeliefAbout(
       Product channel) const override {
     if (std::ranges::find(channels_, channel) == channels_.end()) return {};

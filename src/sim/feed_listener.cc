@@ -20,11 +20,10 @@
 namespace strikeline {
 namespace {
 
-FeedHandler MakeHandler(const SimConfig& config, Product channel) {
-  return {{.channel = channel,
-           .option_count = MakeExchangeConfig(config.world).option_count,
-           .silence_limit = 5 * config.world.heartbeat_interval},
-          0};
+FeedHandlerConfig MakeHandlerConfig(const SimConfig& config, Product channel) {
+  return {.channel = channel,
+          .option_count = MakeExchangeConfig(config.world).option_count,
+          .silence_limit = 5 * config.world.heartbeat_interval};
 }
 
 Actor ActorOf(Product channel) {
@@ -43,8 +42,14 @@ void JournalEvent(TimeNs now, Product channel, const FeedHandler& feed,
 }  // namespace
 
 FeedListener::FeedListener(const SimConfig& config)
-    : feeds_{MakeHandler(config, Product::kFuture),
-             MakeHandler(config, Product::kOptions)} {}
+    : configs_{MakeHandlerConfig(config, Product::kFuture),
+               MakeHandlerConfig(config, Product::kOptions)},
+      feeds_{FeedHandler(configs_[0], 0), FeedHandler(configs_[1], 0)} {}
+
+void FeedListener::OnRestart(TimeNs now) {
+  for (std::size_t i = 0; i < feeds_.size(); ++i)
+    feeds_[i] = FeedHandler(configs_[i], now);
+}
 
 void FeedListener::OnFeedPacket(TimeNs now, Product channel, FeedStream stream,
                                 std::span<const std::byte> packet,

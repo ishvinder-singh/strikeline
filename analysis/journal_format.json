@@ -20,6 +20,15 @@
     "23": {"name": "GapClosed", "fields": [["next_seq", "Q", 0], ["epoch", "I", 8], ["channel", "B", 12]]},
     "24": {"name": "SilenceStarted", "fields": [["next_seq", "Q", 0], ["epoch", "I", 8], ["channel", "B", 12]]},
     "25": {"name": "SnapshotInstalled", "fields": [["next_seq", "Q", 0], ["epoch", "I", 8], ["channel", "B", 12]]},
-    "26": {"name": "Audit", "fields": [["last_seq", "Q", 0], ["digest", "Q", 8], ["epoch", "I", 16], ["channel", "B", 20]]}
+    "26": {"name": "Audit", "fields": [["last_seq", "Q", 0], ["digest", "Q", 8], ["epoch", "I", 16], ["channel", "B", 20]]},
+    "30": {"name": "Repriced", "fields": [["packet", "Q", 0], ["future", "i", 8]]},
+    "31": {"name": "PolicyRun", "fields": [["urgent", "I", 0], ["available", "I", 4], ["messages", "I", 8], ["policy", "B", 12], ["deletes_all", "B", 13]]},
+    "32": {"name": "RequestSent", "fields": [["packet", "Q", 0], ["seq", "I", 8], ["available", "I", 12], ["message_type", "B", 16]]},
+    "33": {"name": "QuoteSent", "fields": [["seq", "I", 0], ["bid_price", "i", 4], ["bid_qty", "i", 8], ["ask_price", "i", 12], ["ask_qty", "i", 16], ["instrument", "H", 20], ["sides", "B", 22]]},
+    "34": {"name": "ResponseReceived", "fields": [["seq", "I", 0], ["request_seq", "I", 4], ["position", "i", 8], ["instrument", "H", 12], ["message_type", "B", 14], ["code", "B", 15]]},
+    "35": {"name": "MakerStateChange", "fields": [["state", "I", 0]]},
+    "36": {"name": "PriceBlocked", "fields": [["value", "d", 0], ["price", "i", 8], ["instrument", "H", 12], ["side", "B", 14]]},
+    "37": {"name": "HedgeSent", "fields": [["net_delta", "d", 0], ["price", "i", 8], ["qty", "i", 12], ["side", "B", 16]]},
+    "38": {"name": "KillSwitch", "fields": [["reason", "I", 0]]}
   }
 }

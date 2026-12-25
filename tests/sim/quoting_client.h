@@ -35,6 +35,7 @@ class QuotingClient final : public FeedListener {
   void OnOrderBytes(TimeNs now, std::span<const std::byte> bytes,
                     ClientSink& sink) override;
   void OnDisconnected(TimeNs now, ClientSink& sink) override;
+  void OnRestart(TimeNs now) override;
 
   [[nodiscard]] int connections() const { return connections_; }
   // Connections that ended within a message.

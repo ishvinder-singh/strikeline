@@ -25,6 +25,7 @@ class FeedListener : public SimClient {
                     ClientSink& sink) override;
   void OnTimer(TimeNs now, ClientSink& sink) override;
   [[nodiscard]] TimeNs NextTimer() const override;
+  void OnRestart(TimeNs now) override;
   [[nodiscard]] std::optional<Belief> BeliefAbout(
       Product channel) const override;
 
@@ -38,6 +39,7 @@ class FeedListener : public SimClient {
                            ClientSink& /*sink*/) {}
 
  private:
+  std::array<FeedHandlerConfig, 2> configs_;
   std::array<FeedHandler, 2> feeds_;
 };
 

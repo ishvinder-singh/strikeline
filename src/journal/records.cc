@@ -113,6 +113,41 @@ constexpr std::array kReceiverEvent = {
 constexpr std::array kAudit = {
     SL_FIELD(Audit, last_seq), SL_FIELD(Audit, digest), SL_FIELD(Audit, epoch),
     SL_FIELD(Audit, channel),  SL_FIELD(Audit, zero),   SL_FIELD(Audit, zero2)};
+constexpr std::array kRepriced = {SL_FIELD(Repriced, packet),
+                                  SL_FIELD(Repriced, future),
+                                  SL_FIELD(Repriced, zero)};
+constexpr std::array kPolicyRun = {
+    SL_FIELD(PolicyRun, urgent),      SL_FIELD(PolicyRun, available),
+    SL_FIELD(PolicyRun, messages),    SL_FIELD(PolicyRun, policy),
+    SL_FIELD(PolicyRun, deletes_all), SL_FIELD(PolicyRun, zero)};
+constexpr std::array kRequestSent = {
+    SL_FIELD(RequestSent, packet),    SL_FIELD(RequestSent, seq),
+    SL_FIELD(RequestSent, available), SL_FIELD(RequestSent, message_type),
+    SL_FIELD(RequestSent, zero),      SL_FIELD(RequestSent, zero2),
+    SL_FIELD(RequestSent, zero3)};
+constexpr std::array kQuoteSent = {
+    SL_FIELD(QuoteSent, seq),     SL_FIELD(QuoteSent, bid_price),
+    SL_FIELD(QuoteSent, bid_qty), SL_FIELD(QuoteSent, ask_price),
+    SL_FIELD(QuoteSent, ask_qty), SL_FIELD(QuoteSent, instrument),
+    SL_FIELD(QuoteSent, sides),   SL_FIELD(QuoteSent, zero)};
+constexpr std::array kResponseReceived = {
+    SL_FIELD(ResponseReceived, seq),
+    SL_FIELD(ResponseReceived, request_seq),
+    SL_FIELD(ResponseReceived, position),
+    SL_FIELD(ResponseReceived, instrument),
+    SL_FIELD(ResponseReceived, message_type),
+    SL_FIELD(ResponseReceived, code)};
+constexpr std::array kMakerStateChange = {SL_FIELD(MakerStateChange, state)};
+constexpr std::array kPriceBlocked = {
+    SL_FIELD(PriceBlocked, value), SL_FIELD(PriceBlocked, price),
+    SL_FIELD(PriceBlocked, instrument), SL_FIELD(PriceBlocked, side),
+    SL_FIELD(PriceBlocked, zero)};
+constexpr std::array kHedgeSent = {
+    SL_FIELD(HedgeSent, net_delta), SL_FIELD(HedgeSent, price),
+    SL_FIELD(HedgeSent, qty),       SL_FIELD(HedgeSent, side),
+    SL_FIELD(HedgeSent, zero),      SL_FIELD(HedgeSent, zero2),
+    SL_FIELD(HedgeSent, zero3)};
+constexpr std::array kKillSwitch = {SL_FIELD(KillSwitch, reason)};
 #undef SL_FIELD
 
 template <class Body>
@@ -137,7 +172,16 @@ constexpr std::array kLayouts = {
     LayoutOf<GapClosed>("GapClosed", kReceiverEvent),
     LayoutOf<SilenceStarted>("SilenceStarted", kReceiverEvent),
     LayoutOf<SnapshotInstalled>("SnapshotInstalled", kReceiverEvent),
-    LayoutOf<Audit>("Audit", kAudit)};
+    LayoutOf<Audit>("Audit", kAudit),
+    LayoutOf<Repriced>("Repriced", kRepriced),
+    LayoutOf<PolicyRun>("PolicyRun", kPolicyRun),
+    LayoutOf<RequestSent>("RequestSent", kRequestSent),
+    LayoutOf<QuoteSent>("QuoteSent", kQuoteSent),
+    LayoutOf<ResponseReceived>("ResponseReceived", kResponseReceived),
+    LayoutOf<MakerStateChange>("MakerStateChange", kMakerStateChange),
+    LayoutOf<PriceBlocked>("PriceBlocked", kPriceBlocked),
+    LayoutOf<HedgeSent>("HedgeSent", kHedgeSent),
+    LayoutOf<KillSwitch>("KillSwitch", kKillSwitch)};
 
 // Whether the fields cover the record from its first byte to its last: none is
 // missing here, and the compiler has added no padding.

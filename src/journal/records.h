@@ -37,6 +37,15 @@ enum class RecordType : std::uint16_t {
   kSilence = 24,
   kSnapshotInstalled = 25,
   kAudit = 26,
+  kRepriced = 30,
+  kPolicyRun = 31,
+  kRequestSent = 32,
+  kQuoteSent = 33,
+  kResponseReceived = 34,
+  kMakerStateChange = 35,
+  kPriceBlocked = 36,
+  kHedgeSent = 37,
+  kKillSwitch = 38,
 };
 
 // NOLINTNEXTLINE(performance-enum-size)
@@ -205,6 +214,92 @@ struct Audit {
   Product channel{};
   std::uint8_t zero = 0;
   std::uint16_t zero2 = 0;
+};
+
+// The market maker
+
+// All options have new values.
+struct Repriced {
+  static constexpr RecordType kType = RecordType::kRepriced;
+  std::uint64_t packet = 0;  // the last one of the future's feed
+  Price future = {};
+  std::uint32_t zero = 0;
+};
+
+// The quoting policy found something to change.
+struct PolicyRun {
+  static constexpr RecordType kType = RecordType::kPolicyRun;
+  std::uint32_t urgent = 0;     // instruments with a quote that loses money
+  std::uint32_t available = 0;  // messages that the limit allows, before
+  std::uint32_t messages = 0;   // that this run sends
+  std::uint8_t policy = 0;      // position among the names of the policies
+  std::uint8_t deletes_all = 0;
+  std::uint16_t zero = 0;
+};
+
+struct RequestSent {
+  static constexpr RecordType kType = RecordType::kRequestSent;
+  std::uint64_t packet = 0;  // the last one of the future's feed
+  std::uint32_t seq = 0;
+  std::uint32_t available = 0;    // messages that the limit allows, after it
+  std::uint8_t message_type = 0;  // as on the wire
+  std::uint8_t zero = 0;
+  std::uint16_t zero2 = 0;
+  std::uint32_t zero3 = 0;
+};
+
+// One entry of a mass quote.
+struct QuoteSent {
+  static constexpr RecordType kType = RecordType::kQuoteSent;
+  std::uint32_t seq = 0;  // of the message
+  Price bid_price = {};
+  Qty bid_qty = 0;
+  Price ask_price = {};
+  Qty ask_qty = 0;
+  InstrumentId instrument = 0;
+  std::uint8_t sides = 0;  // as on the wire
+  std::uint8_t zero = 0;
+};
+
+struct ResponseReceived {
+  static constexpr RecordType kType = RecordType::kResponseReceived;
+  std::uint32_t seq = 0;          // of the message
+  std::uint32_t request_seq = 0;  // 0: belongs to no request
+  std::int32_t position = 0;      // in the instrument, after a fill
+  InstrumentId instrument = 0;    // of a fill
+  std::uint8_t message_type = 0;  // as on the wire
+  std::uint8_t code = 0;          // reason of a rejection, as on the wire
+};
+
+struct MakerStateChange {
+  static constexpr RecordType kType = RecordType::kMakerStateChange;
+  std::uint32_t state = 0;  // see MakerState
+};
+
+// A price was too far from the option's value, which kills the market maker.
+struct PriceBlocked {
+  static constexpr RecordType kType = RecordType::kPriceBlocked;
+  double value = 0;
+  Price price = {};
+  InstrumentId instrument = 0;
+  Side side = Side::kBid;
+  std::uint8_t zero = 0;
+};
+
+struct HedgeSent {
+  static constexpr RecordType kType = RecordType::kHedgeSent;
+  double net_delta = 0;  // before the hedge
+  Price price = {};
+  Qty qty = 0;
+  Side side = Side::kBid;
+  std::uint8_t zero = 0;
+  std::uint16_t zero2 = 0;
+  std::uint32_t zero3 = 0;
+};
+
+struct KillSwitch {
+  static constexpr RecordType kType = RecordType::kKillSwitch;
+  std::uint32_t reason = 0;  // see KillReason
 };
 
 // Like "MatchMade".

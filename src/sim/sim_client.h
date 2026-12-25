@@ -39,6 +39,11 @@ struct PacketId {
 
 // The other side of the network: it receives the feed, and may have a
 // connection to the exchange.
+//
+// It handles one event at a time and needs time for that, as the configuration
+// says. Events that arrive meanwhile wait, and `now` is the time at which the
+// client picks the event up. Only packets of the options' channel do not wait,
+// and it must not send anything because of them.
 class SimClient {
  public:
   SimClient() = default;
@@ -52,7 +57,11 @@ class SimClient {
   virtual void OnTimer(TimeNs now, ClientSink& sink) = 0;
   [[nodiscard]] virtual TimeNs NextTimer() const = 0;
 
-  // Only a client that returns true gets the calls about the connection.
+  // The process starts again and has lost its memory and its connection.
+  virtual void OnRestart(TimeNs now) = 0;
+
+  // A client that returns true gets the calls about the connection. It is asked
+  // each time before it is connected.
   [[nodiscard]] virtual bool wants_connection() const { return false; }
   virtual void OnConnected(TimeNs /*now*/, ClientSink& /*sink*/) {}
   virtual void OnOrderBytes(TimeNs /*now*/, std::span<const std::byte> /*b*/,

@@ -63,6 +63,13 @@ void QuotingClient::OnDisconnected(TimeNs /*now*/, ClientSink& /*sink*/) {
   if (pending_bytes_ > 0) ++cut_messages_;
 }
 
+void QuotingClient::OnRestart(TimeNs now) {
+  FeedListener::OnRestart(now);
+  logged_on_ = false;
+  last_fill_seq_ = 0;
+  last_future_ = {};
+}
+
 void QuotingClient::OnOrderBytes(TimeNs now, std::span<const std::byte> bytes,
                                  ClientSink& sink) {
   pending_bytes_ += bytes.size();

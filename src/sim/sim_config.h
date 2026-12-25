@@ -20,6 +20,13 @@ struct SimConfig {
   TimeNs delay_tcp = 10 * kMicrosecond;
   TimeNs delay_jitter = kMicrosecond;
 
+  // How long the market maker needs. A message leaves `cost_message` after the
+  // one before it, and the first one `cost_event` later, after an event that
+  // changed all option prices `cost_reprice` later still.
+  TimeNs cost_event = kMicrosecond;
+  TimeNs cost_reprice = 5 * kMicrosecond;
+  TimeNs cost_message = kMicrosecond;
+
   std::string profile = "calm";
   std::string faults_file;  // replaces the profile
   std::string journal;      // where to write it

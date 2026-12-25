@@ -59,7 +59,9 @@ class Invariants {
                            const Exchange& exchange);
   // The exchange has finished a piece of work.
   void OnExchangeIdle(TimeNs now, const Exchange& exchange);
-  // The client receives a packet, and then believes in a book.
+  // The client has forgotten everything.
+  void OnClientRestart();
+  // The client picks up a packet, and then believes in a book.
   void OnDelivery(Product channel, const PacketHeader& header);
   void OnClientBook(TimeNs now, Product channel,
                     const SimClient::Belief& belief);

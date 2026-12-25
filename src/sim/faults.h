@@ -23,6 +23,8 @@ enum class FaultType : std::uint8_t {
   kStall,          // nothing arrives over TCP for a time
   kCut,            // the TCP connection ends after `count` more bytes, in
                    // whichever direction they go
+  kPause,          // the client does nothing for a time
+  kClientRestart,  // the client loses its memory and its connection
   kRestart,        // of the exchange
   kSnapshot,       // no fault: a snapshot of the future outside the schedule
 };

@@ -95,9 +95,9 @@ TEST(Faults, ProfilesDrawTheirFaults) {
   EXPECT_EQ(lossy.size(), 6u);
   EXPECT_FALSE(lossy.contains(FaultType::kDeadLines));
   EXPECT_FALSE(lossy.contains(FaultType::kRestart));
-  EXPECT_EQ(hostile.size(), 10u);
+  EXPECT_EQ(hostile.size(), 12u);
   for (const auto& [type, count] : hostile)
-    EXPECT_NEAR(count, 1'100, 150) << static_cast<int>(type);
+    EXPECT_NEAR(count, 917, 150) << static_cast<int>(type);
   EXPECT_LE(longest_burst, 200);
   EXPECT_GT(longest_burst, 190);
 }
