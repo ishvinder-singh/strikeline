@@ -1,6 +1,8 @@
 #include "live/file.h"
 
 #include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -20,6 +22,23 @@ void FileDescriptor::Close() {
 
 void ThrowSystemError(const std::string& what) {
   throw std::system_error(errno, std::generic_category(), what);
+}
+
+MappedFile::MappedFile(const std::string& path) {
+  const FileDescriptor file(open(path.c_str(), O_RDONLY | O_CLOEXEC));
+  struct stat status{};
+  if (!file.is_open() || fstat(file.get(), &status) != 0)
+    ThrowSystemError("cannot read " + path);
+  const auto size = static_cast<std::size_t>(status.st_size);
+  if (size == 0) return;  // mmap refuses it
+  void* const start =
+      mmap(nullptr, size, PROT_READ, MAP_PRIVATE, file.get(), 0);
+  if (start == MAP_FAILED) ThrowSystemError("cannot read " + path);
+  bytes_ = {static_cast<std::byte*>(start), size};
+}
+
+MappedFile::~MappedFile() {
+  if (!bytes_.empty()) munmap(bytes_.data(), bytes_.size());
 }
 
 FileDescriptor OpenForWriting(const std::string& path, OpenMode mode) {

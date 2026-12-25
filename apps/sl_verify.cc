@@ -13,6 +13,7 @@
 
 #include "apps/scenario.h"
 #include "journal/journal.h"
+#include "live/file.h"
 #include "live/replay.h"
 #include "live/verifier.h"
 #include "live/wire_log.h"
@@ -54,19 +55,15 @@ Files ReadOptions(std::span<char* const> arguments) {
   return files;
 }
 
-std::span<const std::byte> BytesOf(const std::string& content) {
-  return std::as_bytes(std::span(content));
-}
-
-// `content` is that of the file and must stay.
-JournalReader OpenJournal(const std::string& path, const std::string& content) {
-  const auto journal = JournalReader::Open(BytesOf(content));
+// `file` must stay.
+JournalReader OpenJournal(const std::string& path, const MappedFile& file) {
+  const auto journal = JournalReader::Open(file.bytes());
   if (!journal) throw UserError(path + " is not a journal");
   return *journal;
 }
 
-FileStart OpenWireLog(const std::string& path, const std::string& content) {
-  const auto start = ReadFileStart(kWireLogMagic, BytesOf(content));
+FileStart OpenWireLog(const std::string& path, const MappedFile& file) {
+  const auto start = ReadFileStart(kWireLogMagic, file.bytes());
   if (!start) throw UserError(path + " is not a wire log");
   return *start;
 }
@@ -83,24 +80,24 @@ void PrintErrors(const std::vector<std::string>& errors) {
 int Main(std::span<char* const> arguments) {
   const Files files = ReadOptions(arguments);
   const std::string& first = files.world.front();
-  const std::string first_content = ReadFile(first);
+  const MappedFile first_file(first);
   const SimConfig config =
-      ReadConfig(OpenJournal(first, first_content).config()).scenario.config;
+      ReadConfig(OpenJournal(first, first_file).config()).scenario.config;
 
   Verifier verifier(config.world, config.maker.max_position);
   for (const std::string& path : files.world) {
-    const std::string content = ReadFile(path);
-    verifier.AddWorldJournal(OpenJournal(path, content));
+    const MappedFile file(path);
+    verifier.AddWorldJournal(OpenJournal(path, file));
   }
   for (const std::string& path : files.maker) {
-    const std::string content = ReadFile(path);
-    verifier.AddMakerJournal(OpenJournal(path, content));
+    const MappedFile file(path);
+    verifier.AddMakerJournal(OpenJournal(path, file));
   }
   std::vector<std::string> errors;
   std::int64_t messages = 0;
   for (const std::string& path : files.wire_logs) {
-    const std::string content = ReadFile(path);
-    const FileStart log = OpenWireLog(path, content);
+    const MappedFile file(path);
+    const FileStart log = OpenWireLog(path, file);
     verifier.AddWireLog(log.rest);
     const SimConfig own = ReadConfig(log.config).scenario.config;
     const ReplayResult result =

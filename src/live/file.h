@@ -35,6 +35,23 @@ class FileDescriptor {
   int value_ = -1;
 };
 
+// The content of a file, which may be larger than the memory: the system reads
+// the parts that are used and forgets them again. The file must not shrink
+// meanwhile.
+class MappedFile {
+ public:
+  // Throws std::system_error.
+  explicit MappedFile(const std::string& path);
+  MappedFile(const MappedFile&) = delete;
+  MappedFile& operator=(const MappedFile&) = delete;
+  ~MappedFile();
+
+  [[nodiscard]] std::span<const std::byte> bytes() const { return bytes_; }
+
+ private:
+  std::span<std::byte> bytes_;
+};
+
 // The functions below throw std::system_error.
 [[noreturn]] void ThrowSystemError(const std::string& what);
 enum class OpenMode : std::uint8_t { kReplace, kAppend };
