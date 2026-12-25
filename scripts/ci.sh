@@ -16,6 +16,12 @@ fuzz() {
   "$build/fuzz/fuzz_$name" "${options[@]}" "$corpus" "$source/fuzz/seeds/$name" > "$build/$name.log" 2>&1
 }
 
+# With GCC 14 on ARM, this check makes calls so slow that a test took 11 s in place of 0.4 s. The other sanitizer jobs
+# keep it.
+if [[ $compiler == g++* && $(uname -m) == aarch64 ]]; then
+  export ASAN_OPTIONS=detect_stack_use_after_return=0
+fi
+
 cmake -S "$source" -B "$build" --preset "$preset" -DCMAKE_CXX_COMPILER="$compiler" > "$build.log" || { cat "$build.log"; exit 1; }
 cmake --build "$build"
 if [ "$preset" = fuzz ]; then
