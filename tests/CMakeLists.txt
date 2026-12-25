@@ -25,6 +25,7 @@ sl_test(base_test LINKS sl_base SOURCES
 target_compile_definitions(base_test PRIVATE SL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 sl_test(protocol_test LINKS sl_protocol SOURCES protocol/codec_test.cc protocol/describe.cc)
 
+sl_test(book_test LINKS sl_book SOURCES book/order_book_test.cc)
 
 if(NOT EMSCRIPTEN)
   find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
@@ -32,6 +33,6 @@ if(NOT EMSCRIPTEN)
   # Sanitizers add calls of their own, so the symbols of such a build say nothing.
   if(NOT SL_SANITIZE)
     add_test(NAME script.symbols COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_symbols.py
-      $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol>)
+      $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol> $<TARGET_FILE:sl_book>)
   endif()
 endif()

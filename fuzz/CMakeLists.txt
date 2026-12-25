@@ -11,3 +11,4 @@ function(sl_fuzz_target name)
 endfunction()
 
 sl_fuzz_target(fuzz_config sl_base)
+sl_fuzz_target(fuzz_feed_packet sl_protocol sl_book)

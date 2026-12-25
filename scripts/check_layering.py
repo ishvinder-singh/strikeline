@@ -10,6 +10,7 @@ SOURCE = Path(__file__).resolve().parent.parent / "src"
 RULES = {
     "base": (set(), 900),
     "protocol": ({"base"}, 600),
+    "book": ({"base"}, 400),
 }
 
 
