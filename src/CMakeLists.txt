@@ -16,7 +16,8 @@ sl_library(exchange LINKS sl_base sl_protocol sl_book sl_journal SOURCES
   exchange/exchange.cc exchange/feed_publisher.cc exchange/matching.cc exchange/output_queue.cc)
 sl_library(feed SOURCES feed/feed_handler.cc LINKS sl_base sl_protocol sl_book)
 sl_library(pricing LINKS sl_base SOURCES
-  pricing/black76.cc pricing/contracts.cc pricing/svi.cc pricing/vol_surface.cc)
+  pricing/black76.cc pricing/contracts.cc pricing/implied_volatility.cc pricing/svi.cc pricing/svi_fit.cc
+  pricing/vol_surface.cc)
 sl_library(world LINKS sl_base sl_protocol sl_book sl_exchange sl_pricing sl_journal SOURCES
   world/script.cc world/world.cc world/world_config.cc)
 sl_library(maker LINKS sl_base sl_protocol sl_book sl_feed sl_pricing sl_journal SOURCES

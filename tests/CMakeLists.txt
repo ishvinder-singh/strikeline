@@ -28,7 +28,8 @@ if(NOT EMSCRIPTEN)
 endif()
 target_compile_definitions(base_test PRIVATE SL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 sl_test(pricing_test LINKS sl_pricing SOURCES
-  pricing/black76_test.cc pricing/contracts_test.cc pricing/svi_test.cc)
+  pricing/black76_test.cc pricing/contracts_test.cc pricing/implied_volatility_test.cc pricing/svi_fit_test.cc
+  pricing/svi_test.cc)
 target_compile_definitions(pricing_test PRIVATE SL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 sl_test(protocol_test LINKS sl_protocol SOURCES protocol/codec_test.cc protocol/describe.cc)
 
