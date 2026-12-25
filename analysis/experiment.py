@@ -7,20 +7,47 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import matplotlib
 import numpy as np
+
+matplotlib.use("Agg")
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
+
+matplotlib.rcParams |= {
+    "text.color": "#191919",
+    "axes.labelcolor": "#666666",
+    "axes.edgecolor": "#d0d0d0",
+    "xtick.color": "#666666",
+    "ytick.color": "#666666",
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "font.size": 9,
+}
 SL_SIM = ROOT / "build/release/apps/sl_sim"
+
+
+def build():
+    """Results name the commit, so the program must be the one of that commit."""
+    subprocess.run(["cmake", "--preset", "release"], cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+    subprocess.run(
+        ["cmake", "--build", "--preset", "release", "--target", "sl_sim_app"],
+        cwd=ROOT, stdout=subprocess.DEVNULL, check=True,
+    )  # fmt: skip
+
+
+def run_simulator(arguments):
+    """Returns what it prints. Its error messages go to the terminal."""
+    return subprocess.run([SL_SIM, *arguments], cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True).stdout
 
 
 def simulate(settings, seeds, scenario="scenarios/base.ini"):
     """Runs the scenario once with each seed, like (1, 20). Returns one dictionary per run."""
-    command = [SL_SIM, scenario, "--results", "--seeds", f"{seeds[0]}-{seeds[1]}"]
+    arguments = [scenario, "--results", "--seeds", f"{seeds[0]}-{seeds[1]}"]
     for key, value in settings.items():
-        command += ["--set", f"{key}={value}"]
-    output = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    return [{"seed": run["seed"], **run["results"]} for run in map(json.loads, output.splitlines())]
+        arguments += ["--set", f"{key}={value}"]
+    return [{"seed": run["seed"], **run["results"]} for run in map(json.loads, run_simulator(arguments).splitlines())]
 
 
 def in_parallel(function, items):

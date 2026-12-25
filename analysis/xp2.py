@@ -10,23 +10,19 @@ Writes results/xp2.csv, the raw results, and results/xp2.md and results/xp2.png,
 """
 
 import itertools
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from experiment import RESULTS, ROOT, SL_SIM, in_parallel, interval, simulate, write_csv
+from experiment import RESULTS, build, in_parallel, interval, run_simulator, simulate, write_csv
 from journal import Journal
 
 LENGTHS = [50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000]  # microseconds
 GRACES = [0, 50, 200, 1_000]
 MOVE_RATES = [10, 100]
-# The time before the market maker acts does not matter if it does nothing.
+# With "keep", the market maker does nothing, so there is no time to wait before it acts.
 ACTIONS = [("keep", 0), *itertools.product(["widen", "delete"], GRACES)]
 KEPT = ["ordinary_edge", "sniper_edge", "sniper_trades", "gaps", "gaps_while_quoting", "good_live_time", "stale_time"]
 
@@ -44,10 +40,10 @@ def market(move_rate, seconds):
 def moves_to_lose(move_rate, seed, seconds, directory):
     """The first move in each second. The moves do not depend on what the market maker does."""
     path = directory / f"{move_rate}-{seed}.journal"
-    command = [SL_SIM, "scenarios/base.ini", "--results", "--seeds", f"{seed}-{seed}", "--set", f"sim.journal={path}"]
+    arguments = ["scenarios/base.ini", "--results", "--seeds", f"{seed}-{seed}", "--set", f"sim.journal={path}"]
     for key, value in market(move_rate, seconds).items():
-        command += ["--set", f"{key}={value}"]
-    subprocess.run(command, cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+        arguments += ["--set", f"{key}={value}"]
+    run_simulator(arguments)
     times = [record.time for record in Journal(path.read_bytes()) if record.name == "FutureMove"]
     path.unlink()
     lost = []
@@ -56,13 +52,59 @@ def moves_to_lose(move_rate, seed, seconds, directory):
     return lost
 
 
-def captured(run):
-    return run["ordinary_edge"] + run["sniper_edge"]
+def costs_of(runs, move_rate, length, action, seeds):
+    """Per seed, what one gap costs."""
+    costs = []
+    for seed in range(1, seeds + 1):
+        world = (move_rate, seed)
+        without, result = runs[(world, 0, ACTIONS[0])], runs[(world, length, action)]
+        lost = sum(without[key] - result[key] for key in ("ordinary_edge", "sniper_edge"))
+        costs.append(lost / max(1, result["gaps_while_quoting"]))
+    return np.array(costs)
+
+
+def describe(runs, move_rate, seeds):
+    """A table for one rate of moves: the cost with "keep", and how much more the other actions cost."""
+    lines = ["| Action | Wait | " + " | ".join(f"{length:,}" for length in LENGTHS) + " |"]
+    lines += ["|---|---:|" + "---:|" * len(LENGTHS)]
+    for action in ACTIONS:
+        cells = []
+        for length in LENGTHS:
+            costs = costs_of(runs, move_rate, length, action, seeds)
+            if action != ACTIONS[0]:
+                costs = costs - costs_of(runs, move_rate, length, ACTIONS[0], seeds)
+            low, high = interval(costs)
+            sign = "" if action == ACTIONS[0] else "+"
+            cells.append(f"{costs.mean():{sign},.0f} ({low:{sign},.0f} to {high:{sign},.0f})")
+        lines.append(f"| {action[0]} | {action[1]} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def draw(runs, seeds):
+    """A row per rate of moves, and a column per time that the market maker waits."""
+    figure, axes = plt.subplots(
+        len(MOVE_RATES), len(GRACES), figsize=(13, 6), sharex=True, sharey="row", layout="constrained", squeeze=False
+    )
+    for (row, move_rate), (column, grace) in itertools.product(enumerate(MOVE_RATES), enumerate(GRACES)):
+        axis = axes[row][column]
+        lines = [("keep", 0, "#257de0"), ("widen", grace, "#f47230"), ("delete", grace, "#00b894")]
+        for name, wait, colour in lines:
+            costs = [costs_of(runs, move_rate, length, (name, wait), seeds).mean() for length in LENGTHS]
+            axis.plot(LENGTHS, costs, color=colour, linewidth=2, label=name)
+        axis.set_xscale("log")
+        axis.grid(axis="y", color="#ececec", linewidth=0.8)
+        axis.set_axisbelow(True)
+        axis.set_title(f"{move_rate} moves per second, waits {grace:,} µs", fontsize=9)
+    axes[0][0].legend(frameon=False)
+    figure.supxlabel("length of the gap, µs", fontsize=9, color="#666666")
+    figure.supylabel("cost per gap, price units", fontsize=9, color="#666666")
+    figure.savefig(RESULTS / "xp2.png", dpi=120)
 
 
 def main():
     seeds = int(sys.argv[1]) if len(sys.argv) > 1 else 20
     seconds = int(sys.argv[2]) if len(sys.argv) > 2 else 60
+    build()
     worlds = list(itertools.product(MOVE_RATES, range(1, seeds + 1)))
     with tempfile.TemporaryDirectory() as name:
         directory = Path(name)
@@ -89,35 +131,16 @@ def main():
 
     text = [
         f"The cost of a gap in price units, by its length in microseconds: the mean of {seeds} seeds of {seconds} s, and a",
-        "95% bootstrap interval over the seeds.",
+        "95% bootstrap interval over the seeds. The rows below `keep` show how much more an action costs than `keep` in the",
+        "same markets. The market maker acts after it has waited for the time in the second column, in microseconds.",
     ]
-    figure, axes = plt.subplots(1, len(MOVE_RATES), figsize=(13, 5), layout="constrained")
-    for move_rate, axis in zip(MOVE_RATES, axes, strict=True):
-        gaps = [runs[(world, length, action)] for world, length, action in keys if length and world[0] == move_rate]
-        share = sum(r["gaps_while_quoting"] for r in gaps) / sum(r["gaps"] for r in gaps)
+    for move_rate in MOVE_RATES:
+        gaps = [run for run in runs.values() if run["length_us"] and run["move_rate"] == move_rate]
+        share = sum(run["gaps_while_quoting"] for run in gaps) / sum(run["gaps"] for run in gaps)
         text += ["", f"**{move_rate} moves per second.** {share:.0%} of the gaps began while the market maker was quoting.", ""]
-        text += ["| Action | Grace | " + " | ".join(f"{length:,}" for length in LENGTHS) + " |"]
-        text += ["|---|---:|" + "---:|" * len(LENGTHS)]
-        for action in ACTIONS:
-            means, cells = [], []
-            for length in LENGTHS:
-                costs = []
-                for seed in range(1, seeds + 1):
-                    world = (move_rate, seed)
-                    result = runs[(world, length, action)]
-                    loss = captured(runs[(world, 0, ACTIONS[0])]) - captured(result)
-                    costs.append(loss / max(1, result["gaps_while_quoting"]))
-                low, high = interval(costs)
-                means.append(np.mean(costs))
-                cells.append(f"{means[-1]:,.0f} ({low:,.0f} to {high:,.0f})")
-            text.append(f"| {action[0]} | {action[1]} | " + " | ".join(cells) + " |")
-            style = {"keep": "-", "widen": "--", "delete": ":"}[action[0]]
-            axis.plot(LENGTHS, means, style, marker=".", label=f"{action[0]}, {action[1]} us")
-        axis.set(xscale="log", xlabel="length of the gap, microseconds", ylabel="cost per gap, price units")
-        axis.set_title(f"{move_rate} moves per second")
-        axis.legend(fontsize=7)
+        text += describe(runs, move_rate, seeds)
     (RESULTS / "xp2.md").write_text("\n".join(text) + "\n")
-    figure.savefig(RESULTS / "xp2.png", dpi=110)
+    draw(runs, seeds)
 
 
 if __name__ == "__main__":

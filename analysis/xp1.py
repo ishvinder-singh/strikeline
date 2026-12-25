@@ -8,12 +8,10 @@ Writes results/xp1.csv, the raw results, and results/xp1.md and results/xp1.png,
 import itertools
 import sys
 
-import matplotlib
-
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from experiment import RESULTS, captured_edge, in_parallel, interval, simulate, write_csv
+from experiment import RESULTS, build, captured_edge, in_parallel, interval, simulate, write_csv
+from matplotlib.colors import LinearSegmentedColormap
 
 POLICIES = ["batch", "worst_first", "delete_requote", "reserve_delete", "cost_based"]
 # The messages per second that the market maker and each sniper may send, how fast the sniper is, and how long
@@ -78,30 +76,36 @@ def report(cells):
 
 
 def draw(markets, means):
-    """One panel per policy: what it captures in each market."""
+    """One panel per policy: what it captures in each market. Blue is a gain, red a loss."""
     rows = list(itertools.product(LIMITS, SNIPER_LIMITS))
     columns = list(itertools.product(LATENCIES, DEFERRALS))
-    figure, axes = plt.subplots(1, len(POLICIES), figsize=(16, 5), sharey=True, layout="constrained")
+    colours = LinearSegmentedColormap.from_list("gain", ["#a3282a", "#ec4647", "#efefef", "#338ced", "#0e3d7e"])
+    largest = np.abs(means).max()
+    figure, axes = plt.subplots(1, len(POLICIES), figsize=(15, 4.6), sharey=True, layout="constrained")
     for i, (policy, axis) in enumerate(zip(POLICIES, axes, strict=True)):
         grid = np.empty((len(rows), len(columns)))
         for (limit, sniper_limit, latency, deferral), mean in zip(markets, means[:, i], strict=True):
             grid[rows.index((limit, sniper_limit)), columns.index((latency, deferral))] = mean
-        image = axis.imshow(grid, vmin=means.min(), vmax=means.max(), cmap="viridis", aspect="auto")
+        image = axis.pcolormesh(grid, vmin=-largest, vmax=largest, cmap=colours, edgecolors="white", linewidth=2)
         for (y, x), value in np.ndenumerate(grid):
-            dark = value < (means.min() + means.max()) / 2
-            axis.text(x, y, f"{value / 1000:.1f}", ha="center", va="center", color="white" if dark else "black", fontsize=8)
+            ink = "white" if abs(value) > largest / 3 else "#191919"
+            axis.text(x + 0.5, y + 0.5, f"{value / 1000:.1f}", ha="center", va="center", color=ink, fontsize=8)
         axis.set_title(policy)
-        axis.set_xticks(range(len(columns)), [f"{latency}\n{deferral}" for latency, deferral in columns], fontsize=7)
-        axis.set_yticks(range(len(rows)), [f"{limit}, {sniper}" for limit, sniper in rows])
+        axis.set_xticks(np.arange(len(columns)) + 0.5, [f"{latency}\n{deferral}" for latency, deferral in columns])
+        axis.set_yticks(np.arange(len(rows)) + 0.5, [f"{limit}, {sniper}" for limit, sniper in rows])
+        axis.tick_params(length=0, labelsize=7)
+        axis.invert_yaxis()
     axes[0].set_ylabel("messages per second: market maker, sniper")
-    figure.supxlabel("latency of the sniper, deferral of the exchange")
-    figure.colorbar(image, ax=axes, label="captured edge, price units per second (labels in thousands)")
-    figure.savefig(RESULTS / "xp1.png", dpi=110)
+    figure.supxlabel("latency of the sniper, deferral of the exchange", fontsize=9, color="#666666")
+    figure.colorbar(image, ax=axes, label="captured edge, thousand price units per second",
+                    format=lambda value, _: f"{value / 1000:.0f}")  # fmt: skip
+    figure.savefig(RESULTS / "xp1.png", dpi=120)
 
 
 def main():
     seeds = int(sys.argv[1]) if len(sys.argv) > 1 else 20
     duration = sys.argv[2] if len(sys.argv) > 2 else "60s"
+    build()
     keys = list(itertools.product(LIMITS, SNIPER_LIMITS, LATENCIES, DEFERRALS, POLICIES))
     cells = dict(zip(keys, in_parallel(lambda key: run_cell(key, seeds, duration), keys), strict=True))
     write_csv("xp1.csv", [run for key in keys for run in cells[key]])
