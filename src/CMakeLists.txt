@@ -8,3 +8,4 @@ endfunction()
 
 sl_library(base SOURCES
   base/check.cc base/config.cc base/histogram.cc base/math_functions.cc base/random.cc)
+sl_library(protocol SOURCES protocol/feed_decoder.cc protocol/order_messages.cc LINKS sl_base)

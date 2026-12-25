@@ -9,6 +9,7 @@ SOURCE = Path(__file__).resolve().parent.parent / "src"
 # Library: (libraries it may include, limit in lines of code)
 RULES = {
     "base": (set(), 900),
+    "protocol": ({"base"}, 600),
 }
 
 

@@ -23,6 +23,7 @@ endfunction()
 sl_test(base_test LINKS sl_base SOURCES
   base/config_test.cc base/hash_test.cc base/histogram_test.cc base/math_functions_test.cc base/random_test.cc)
 target_compile_definitions(base_test PRIVATE SL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+sl_test(protocol_test LINKS sl_protocol SOURCES protocol/codec_test.cc protocol/describe.cc)
 
 
 if(NOT EMSCRIPTEN)
@@ -31,6 +32,6 @@ if(NOT EMSCRIPTEN)
   # Sanitizers add calls of their own, so the symbols of such a build say nothing.
   if(NOT SL_SANITIZE)
     add_test(NAME script.symbols COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_symbols.py
-      $<TARGET_FILE:sl_base>)
+      $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol>)
   endif()
 endif()
