@@ -95,7 +95,7 @@ void MakerInvariants::OnRecord(const Record& record) {
       break;
     case RecordType::kHedgeSent:
       // Each one takes a message that it would need to come back.
-      if (is_out_) OnHarm(record.time);
+      if (is_out_) hedged_at_ = record.time;
       break;
     case RecordType::kKillSwitch:
       Fail("kill_switch", record.time,
@@ -295,20 +295,24 @@ void MakerInvariants::CheckRecovery(TimeNs now, TimeNs allowed,
                                     const HotPath& maker,
                                     const Exchange& exchange) {
   if (now < next_look_) return;
-  if (books_are_complete && HasRecovered(now, maker, exchange)) {
+  // In a busy market, a policy may always have some quotes to replace.
+  const int percent = recovered_at_ > harmed_until_ ? 75 : 90;
+  if (books_are_complete && HasRecovered(now, percent, maker, exchange)) {
     recovered_at_ = now;
     next_look_ = now + kSecond;
-  } else if (now - std::max(recovered_at_, harmed_until_) > allowed) {
+  } else if (now - std::max({recovered_at_, harmed_until_, hedged_at_}) >
+             allowed) {
     Fail("recovery", now,
          "the market maker has not quoted for too long, its state is " +
              std::to_string(static_cast<int>(maker.state())));
   }
 }
 
-// If the messages suffice, nearly all quotes must rest. They may not suffice if
+// If the messages suffice, most quotes must rest. They may not suffice if
 // the exchange has just deleted all quotes to protect the market maker: to come
 // back takes messages from the same window.
-bool MakerInvariants::HasRecovered(TimeNs now, const HotPath& maker,
+bool MakerInvariants::HasRecovered(TimeNs now, int percent,
+                                   const HotPath& maker,
                                    const Exchange& exchange) const {
   if (maker.state() != MakerState::kQuoting) return false;
   if (!has_messages_to_spare_ || now < protected_until_) return true;
@@ -322,7 +326,7 @@ bool MakerInvariants::HasRecovered(TimeNs now, const HotPath& maker,
       if (exchange.FindQuote(kMaker, option, side) != nullptr) ++resting;
     }
   }
-  return 10 * resting >= 9 * wanted;
+  return 100 * resting >= percent * wanted;
 }
 
 void MakerInvariants::Fail(std::string invariant, TimeNs now,

@@ -81,7 +81,8 @@ class MakerInvariants {
   void OnMatch(TimeNs now, const MatchMade& match);
   void CheckPositions(TimeNs now, const HotPath& maker);
   void CheckQuotes(TimeNs now, const HotPath& maker, const Exchange& exchange);
-  [[nodiscard]] bool HasRecovered(TimeNs now, const HotPath& maker,
+  // Whether this share of the quotes that it wants rests.
+  [[nodiscard]] bool HasRecovered(TimeNs now, int percent, const HotPath& maker,
                                   const Exchange& exchange) const;
   void Fail(std::string invariant, TimeNs now, std::string what);
 
@@ -113,6 +114,7 @@ class MakerInvariants {
 
   TimeNs stalled_until_ = 0;  // and as long as this may cause rejections
   TimeNs harmed_until_ = 0;
+  TimeNs hedged_at_ = 0;     // the last time while it was out
   TimeNs recovered_at_ = 0;  // when it last quoted as it should
   TimeNs next_look_ = 0;
 };

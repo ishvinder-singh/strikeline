@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "apps/scenario.h"
 #include "base/time.h"
@@ -46,19 +47,29 @@ TEST(MakerInvariants, RecoveryAllowsForProtection) {
   EXPECT_GE(acted, 10);
 }
 
+// Runs without faults, with the settings that a seed draws.
+std::string ViolationOf(std::uint64_t seed) {
+  SimInput input = ReadScenario(SL_SOURCE_DIR "/scenarios/base.ini", {});
+  input.config.world.duration = 20 * kSecond;
+  input.config.world.seed = static_cast<std::int64_t>(seed);
+  DrawSettings(seed, input.config);
+  MakerClient client(input.config);
+  Simulator simulator(input, client);
+  simulator.Run();
+  return simulator.violation().value_or(Violation{}).what;
+}
+
 // The market maker leaves with a delta of 1,346. The best price of the future
 // has 100 contracts, so the hedge takes 13 orders, of seven messages per
 // second.
 TEST(MakerInvariants, RecoveryAllowsForHedges) {
-  constexpr std::uint64_t kSeed = 1927;
-  SimInput input = ReadScenario(SL_SOURCE_DIR "/scenarios/base.ini", {});
-  input.config.world.duration = 15 * kSecond;
-  input.config.world.seed = kSeed;
-  DrawSettings(kSeed, input.config);
-  MakerClient client(input.config);
-  Simulator simulator(input, client);
-  simulator.Run();
-  EXPECT_EQ(simulator.violation().value_or(Violation{}).what, "");
+  EXPECT_EQ(ViolationOf(1927), "");
+}
+
+// The future moves 19 times per second. 14 messages replace all quotes, and 32
+// per second are allowed. So the market maker is never done.
+TEST(MakerInvariants, RecoveryAllowsForABusyMarket) {
+  EXPECT_EQ(ViolationOf(929), "");
 }
 
 }  // namespace
