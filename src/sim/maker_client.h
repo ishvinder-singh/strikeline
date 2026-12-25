@@ -20,7 +20,7 @@ namespace strikeline {
 
 // The market maker as a client of the simulator. It also keeps the options'
 // book, from which it will take the volatility one day.
-class MakerClient final : public SimClient {
+class MakerClient : public SimClient {
  public:
   explicit MakerClient(const SimConfig& config);
 

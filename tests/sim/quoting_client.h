@@ -14,9 +14,9 @@
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/stream_decoder.h"
-#include "sim/feed_listener.h"
 #include "sim/sim_client.h"
 #include "sim/sim_config.h"
+#include "tests/sim/feed_listener.h"
 
 namespace strikeline {
 

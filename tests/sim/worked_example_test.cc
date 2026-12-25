@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -17,14 +16,12 @@
 #include "journal/journal.h"
 #include "journal/records.h"
 #include "maker/hot_path.h"
-#include "pricing/vol_surface.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
 #include "sim/invariants.h"
 #include "sim/maker_client.h"
 #include "sim/sim_client.h"
-#include "sim/sim_config.h"
 #include "sim/simulator.h"
 #include "tests/reference/reference_oracle.h"
 #include "world/world_config.h"
@@ -34,10 +31,10 @@ namespace {
 
 using testing::ElementsAreArray;
 
-// Hands everything to a market maker and keeps the bytes.
-class TapedMaker final : public SimClient {
+// Keeps the bytes of a market maker.
+class TapedMaker final : public MakerClient {
  public:
-  explicit TapedMaker(const SimConfig& config) : maker_(config) {}
+  using MakerClient::MakerClient;
 
   void OnFeedPacket(TimeNs now, Product channel, FeedStream stream,
                     std::span<const std::byte> packet,
@@ -47,33 +44,18 @@ class TapedMaker final : public SimClient {
       packets.emplace_back(packet.begin(), packet.end());
     }
     Tape tape(*this, sink);
-    maker_.OnFeedPacket(now, channel, stream, packet, tape);
+    MakerClient::OnFeedPacket(now, channel, stream, packet, tape);
   }
   void OnTimer(TimeNs now, ClientSink& sink) override {
     Tape tape(*this, sink);
-    maker_.OnTimer(now, tape);
-  }
-  [[nodiscard]] TimeNs NextTimer() const override { return maker_.NextTimer(); }
-  void OnSurface(TimeNs now, const VolSurface& surface,
-                 ClientSink& sink) override {
-    maker_.OnSurface(now, surface, sink);
-  }
-  void OnRestart(TimeNs now) override { maker_.OnRestart(now); }
-  [[nodiscard]] bool wants_connection() const override { return true; }
-  void OnConnected(TimeNs now, ClientSink& sink) override {
-    maker_.OnConnected(now, sink);
+    MakerClient::OnTimer(now, tape);
   }
   void OnOrderBytes(TimeNs now, std::span<const std::byte> bytes,
                     ClientSink& sink) override {
     received.emplace_back(bytes.begin(), bytes.end());
     Tape tape(*this, sink);
-    maker_.OnOrderBytes(now, bytes, tape);
+    MakerClient::OnOrderBytes(now, bytes, tape);
   }
-  [[nodiscard]] std::optional<Belief> BeliefAbout(
-      Product channel) const override {
-    return maker_.BeliefAbout(channel);
-  }
-  [[nodiscard]] const HotPath* maker() const override { return maker_.maker(); }
 
   std::vector<std::vector<std::byte>> packets;  // of the future, from line A
   std::vector<std::vector<std::byte>> sent;     // without the logon
@@ -94,8 +76,6 @@ class TapedMaker final : public SimClient {
     TapedMaker& owner_;
     ClientSink& sink_;
   };
-
-  MakerClient maker_;
 };
 
 std::string Hex(const std::vector<std::byte>& bytes) {

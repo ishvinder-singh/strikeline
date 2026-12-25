@@ -7,8 +7,8 @@
 #include <exception>
 #include <fstream>
 #include <iostream>
-#include <iterator>
 #include <map>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -16,8 +16,6 @@
 #include <vector>
 
 #include "apps/scenario.h"
-#include "base/config.h"
-#include "base/text.h"
 #include "commit.h"
 #include "journal/journal.h"
 #include "journal/records.h"
@@ -27,17 +25,18 @@
 #include "sim/sim_config.h"
 #include "sim/simulator.h"
 #include "tests/reference/reference_oracle.h"
-#include "world/script.h"
 #include "world/world_config.h"
 
 namespace strikeline {
 namespace {
 
 constexpr std::string_view kUsage =
-    R"(sl_sim SCENARIO [--set SECTION.KEY=VALUE]... [--seeds FIRST-LAST] [--shrink]
+    R"(sl_sim SCENARIO [--set SECTION.KEY=VALUE]... [--seeds FIRST-LAST] [--draw]
+       [--shrink]
 
   --set     replaces a value of the scenario file
   --seeds   runs the scenario once with each of these seeds
+  --draw    each seed also draws the policy, the limits and the delays
   --shrink  if a run fails, looks for the faults that it needs to fail
 
 Paths are relative to the current directory. The exit status is 1 if a run
@@ -47,8 +46,8 @@ violates an invariant and 2 if it cannot start.
 struct Options {
   std::string scenario;
   std::vector<std::string> settings;
-  std::int64_t first_seed = 0;  // 0: the seed of the scenario
-  std::int64_t last_seed = 0;
+  std::optional<SeedRange> seeds;  // instead of the seed of the scenario
+  bool draw = false;
   bool shrink = false;
 };
 
@@ -64,14 +63,9 @@ Options ReadOptions(std::span<char* const> arguments) {
     if (argument == "--set") {
       options.settings.emplace_back(value());
     } else if (argument == "--seeds") {
-      const std::string_view range = value();
-      const std::size_t dash = range.find('-');
-      if (dash == std::string_view::npos ||
-          !Parse(range.substr(0, dash), options.first_seed).empty() ||
-          !Parse(range.substr(dash + 1), options.last_seed).empty() ||
-          options.first_seed < 1 || options.last_seed < options.first_seed) {
-        throw UserError("--seeds needs a range like 1-100");
-      }
+      options.seeds = ReadSeeds(value());
+    } else if (argument == "--draw") {
+      options.draw = true;
     } else if (argument == "--shrink") {
       options.shrink = true;
     } else if (argument.starts_with("--") || !options.scenario.empty()) {
@@ -166,14 +160,16 @@ int Main(std::span<char* const> arguments) {
   const Options options = ReadOptions(arguments);
   SimInput input = ReadScenario(options.scenario, options.settings);
   input.commit = kCommit;
-  if (!input.config.journal.empty() && options.first_seed != options.last_seed)
+  const std::int64_t own_seed = input.config.world.seed;
+  const auto [first, last] =
+      options.seeds.value_or(SeedRange{.first = own_seed, .last = own_seed});
+  if (!input.config.journal.empty() && first != last)
     throw UserError("a journal can hold only one run");
-  std::int64_t first = options.first_seed;
-  std::int64_t last = options.last_seed;
-  if (first == 0) first = last = input.config.world.seed;
   int failed = 0;
   for (std::int64_t seed = first; seed <= last; ++seed) {
     input.config.world.seed = seed;
+    if (options.draw)
+      DrawSettings(static_cast<std::uint64_t>(seed), input.config);
     if (input.config.faults_file.empty()) {
       input.faults =
           DrawFaults(input.config.profile, static_cast<std::uint64_t>(seed),

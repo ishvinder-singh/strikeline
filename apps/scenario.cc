@@ -5,9 +5,11 @@
 #include <ios>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/config.h"
+#include "base/text.h"
 #include "sim/faults.h"
 #include "sim/sim_config.h"
 #include "sim/simulator.h"
@@ -54,6 +56,18 @@ SimInput ReadScenario(const std::string& path,
   read(sim.faults_file,
        [&](const std::string& text) { return ReadFaults(text, input.faults); });
   return input;
+}
+
+SeedRange ReadSeeds(std::string_view text) {
+  SeedRange seeds;
+  const std::size_t dash = text.find('-');
+  if (dash == std::string_view::npos ||
+      !Parse(text.substr(0, dash), seeds.first).empty() ||
+      !Parse(text.substr(dash + 1), seeds.last).empty() || seeds.first < 1 ||
+      seeds.last < seeds.first) {
+    throw UserError("the seeds must be a range like 1-100");
+  }
+  return seeds;
 }
 
 }  // namespace strikeline

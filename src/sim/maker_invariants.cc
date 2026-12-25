@@ -43,7 +43,9 @@ MakerInvariants::MakerInvariants(const SimConfig& config)
           static_cast<std::size_t>(config.world.throttle_limit) >=
           2 * ((option_count_ + max_entries_ - 1) / max_entries_)),
       positions_(option_count_ + 1),
-      known_positions_(option_count_ + 1) {}
+      known_positions_(option_count_ + 1),
+      delays_vary_too_much_(config.maker.jitter_allowance == 0 &&
+                            config.delay_jitter > 0) {}
 
 void MakerInvariants::OnRecord(const Record& record) {
   switch (record.type) {
@@ -60,7 +62,7 @@ void MakerInvariants::OnRecord(const Record& record) {
         if (type == MessageType::kDeleteAllQuotes) all_deleted_ = true;
         if (type == MessageType::kMassQuote) all_deleted_ = false;
       } else if (reason == RejectReason::kThrottled) {
-        if (!has_stalled_)
+        if (!delays_vary_too_much_)
           Fail("limit", record.time, "a message was over the limit");
       } else if (reason != RejectReason::kQuotesBlocked) {
         Fail("message", record.time,
@@ -220,6 +222,14 @@ void MakerInvariants::CheckQuotes(TimeNs now, const HotPath& maker,
       if (quote == nullptr) continue;
       if (all_deleted_)
         Fail("delete_all", now, "the " + NameOf(option, side) + " still rests");
+      const std::int64_t position =
+          positions_[i] + (side == Side::kBid ? quote->qty : -quote->qty);
+      if (std::abs(position) > max_position_ &&
+          std::abs(position) > std::abs(positions_[i])) {
+        Fail("max_position", now,
+             "a trade with the " + NameOf(option, side) +
+                 " would make the position " + std::to_string(position));
+      }
       if (!maker.orders().MayRest(option, side, quote->price, quote->qty)) {
         Fail("quotes", now,
              "the market maker does not know that the " + NameOf(option, side) +

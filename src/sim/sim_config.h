@@ -1,6 +1,7 @@
 #ifndef STRIKELINE_SIM_SIM_CONFIG_H_
 #define STRIKELINE_SIM_SIM_CONFIG_H_
 
+#include <cstdint>
 #include <string>
 
 #include "base/config.h"
@@ -41,6 +42,12 @@ void AddSimKeys(Config& config, SimConfig& sim);
 // What the ranges of the single keys do not cover. Returns the first error, or
 // an empty string.
 [[nodiscard]] std::string CheckSimConfig(const SimConfig& sim);
+
+// Draws the settings that decide how the market maker and the exchange work
+// with each other, for tests that should reach many situations. The rate of
+// moves becomes 0.1 to 2 times what it was, and the message limit at most 8
+// times.
+void DrawSettings(std::uint64_t seed, SimConfig& sim);
 
 [[nodiscard]] ExchangeRules MakeExchangeRules(const WorldConfig& world);
 

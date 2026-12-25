@@ -44,11 +44,12 @@ sl_test(feed_test LINKS sl_test_tools sl_feed SOURCES
 sl_test(world_test LINKS sl_world SOURCES
   world/world_config_test.cc world/world_runner.cc world/world_test.cc)
 
-sl_test(maker_test LINKS sl_maker SOURCES
-  maker/message_budget_test.cc maker/order_state_test.cc maker/quoter_test.cc)
+sl_test(maker_test LINKS sl_sim SOURCES
+  maker/hot_path_test.cc maker/maker_config_test.cc maker/message_budget_test.cc maker/order_state_test.cc
+  maker/pit.cc maker/quoter_test.cc)
 
 sl_test(sim_test LINKS sl_test_tools sl_scenario SOURCES
-  sim/faults_test.cc sim/invariants_test.cc sim/network_test.cc sim/quoting_client.cc sim/simulator_test.cc
+  sim/faults_test.cc sim/feed_listener.cc sim/invariants_test.cc sim/network_test.cc sim/quoting_client.cc sim/simulator_test.cc
   sim/worked_example_test.cc)
 target_compile_definitions(sim_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
@@ -56,6 +57,19 @@ target_compile_definitions(sim_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}
 sl_test(alloc_test LINKS sl_sim SOURCES sim/alloc_test.cc)
 
 if(NOT EMSCRIPTEN)
+  find_package(Threads REQUIRED)
+  add_executable(dst sim/dst.cc)
+  target_include_directories(dst PRIVATE ${PROJECT_SOURCE_DIR})
+  target_link_libraries(dst PRIVATE sl_scenario sl_reference Threads::Threads)
+  set(SL_DST_SEEDS 100 CACHE STRING "Number of simulations for each fault profile")
+  foreach(profile calm lossy hostile)
+    add_test(NAME dst.${profile} COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/base.ini ${profile} 1-${SL_DST_SEEDS})
+  endforeach()
+  add_test(NAME dst.stress COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/stress.ini hostile 1-${SL_DST_SEEDS})
+  add_test(NAME dst.coverage COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/base.ini hostile 1-40 --coverage)
+  # Each uses all processors.
+  set_tests_properties(dst.calm dst.lossy dst.hostile dst.stress dst.coverage PROPERTIES RUN_SERIAL ON TIMEOUT 1200)
+
   find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
   add_test(NAME script.layering COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_layering.py)
   add_test(NAME script.python_decoder COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/decode_protocol.py

@@ -1,5 +1,5 @@
-#ifndef STRIKELINE_SIM_FEED_LISTENER_H_
-#define STRIKELINE_SIM_FEED_LISTENER_H_
+#ifndef STRIKELINE_TESTS_SIM_FEED_LISTENER_H_
+#define STRIKELINE_TESTS_SIM_FEED_LISTENER_H_
 
 #include <array>
 #include <cstddef>
@@ -45,4 +45,4 @@ class FeedListener : public SimClient {
 
 }  // namespace strikeline
 
-#endif  // STRIKELINE_SIM_FEED_LISTENER_H_
+#endif  // STRIKELINE_TESTS_SIM_FEED_LISTENER_H_

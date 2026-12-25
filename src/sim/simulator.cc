@@ -346,6 +346,7 @@ void Simulator::OnClientEnd(ConnectionId connection) {
 }
 
 void Simulator::RestartClient() {
+  const CoreScope core(false);  // a start may allocate memory
   for (const Event& input : client_inputs_) {
     if (input.type == EventType::kPacket ||
         input.type == EventType::kClientBytes) {
@@ -481,6 +482,7 @@ void Simulator::OnExchangeBytes(const Event& arrival) {
   const bool is_whole = bytes.size() >= sizeof(MessageHeader) &&
                         bytes.size() == Load<MessageHeader>(bytes).length;
   if (connections_[arrival.connection].exchange_open && is_whole) {
+    const CoreScope core(false);
     maker_invariants_.OnRequest(now_, bytes);
     if (Load<MessageHeader>(bytes).type == MessageType::kLogon)
       logged_on_ = arrival.connection;

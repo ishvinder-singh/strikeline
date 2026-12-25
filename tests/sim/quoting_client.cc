@@ -19,11 +19,11 @@
 #include "protocol/order_messages.h"
 #include "protocol/stream_decoder.h"
 #include "protocol/wire.h"
-#include "sim/feed_listener.h"
 #include "sim/sim_client.h"
 #include "sim/sim_config.h"
 #include "tests/exchange/message_dump.h"
 #include "tests/protocol/packet_builder.h"
+#include "tests/sim/feed_listener.h"
 #include "world/world_config.h"
 
 namespace strikeline {

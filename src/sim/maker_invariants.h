@@ -25,11 +25,12 @@ namespace strikeline {
 //
 //   position       it knows its positions
 //   quotes         it knows every quote that may rest at the exchange
-//   max_position   no position is ever larger than allowed
+//   max_position   no position is ever larger than allowed, nor would be after
+//                  a trade with the quote that rests
 //   reserve        it can always delete its quotes, if the policy says so
 //   message        the exchange never gets a message that makes no sense
 //   limit          the exchange never rejects a message for its limit, unless
-//                  the connection has stalled
+//                  the delays vary by more than the market maker allows for
 //   delete_all     nothing rests after all quotes have been deleted
 //   kill_switch    never acts, because every fault can be handled
 //   recovery       it quotes again some time after the last fault
@@ -47,7 +48,7 @@ class MakerInvariants {
   void OnRestart();
   // A fault does harm until this time.
   void OnHarm(TimeNs until);
-  void OnStall() { has_stalled_ = true; }
+  void OnStall() { delays_vary_too_much_ = true; }
 
   // Something has happened at one of the two ends. `is_connected`: both think
   // that they are connected to each other.
@@ -97,7 +98,7 @@ class MakerInvariants {
   std::size_t delivered_ = 0;
   std::vector<std::int64_t> known_positions_;
 
-  bool has_stalled_ = false;
+  bool delays_vary_too_much_;
   TimeNs harmed_until_ = 0;
   bool has_recovered_ = false;  // since then
 };
