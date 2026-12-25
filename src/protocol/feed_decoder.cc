@@ -42,7 +42,8 @@ PacketError CheckPacket(std::span<const std::byte> packet) {
   if (packet.size() < sizeof(PacketHeader))
     return PacketError::kShorterThanHeader;
   const auto header = Load<PacketHeader>(packet);
-  if (header.length != packet.size()) return PacketError::kWrongLength;
+  if (header.length != packet.size() || packet.size() > kMaxPacketBytes)
+    return PacketError::kWrongLength;
   if (header.channel != Product::kFuture && header.channel != Product::kOptions)
     return PacketError::kBadHeader;
   if (header.kind > PacketKind::kHeartbeat) return PacketError::kBadHeader;

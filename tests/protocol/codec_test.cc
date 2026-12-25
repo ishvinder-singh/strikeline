@@ -171,6 +171,20 @@ TEST(Codec, RejectsMalformedPackets) {
               sizeof(length));
   EXPECT_EQ(CheckPacket(cut), PacketError::kDoesNotFill);
 
+  // Good messages, but more of them than a packet may hold.
+  std::vector<std::byte> large;
+  for (int count = 0; large.size() <= kMaxPacketBytes; ++count) {
+    large = MakePacket({});
+    for (int i = 0; i < count; ++i) AppendBytes(large, add);
+    const PacketHeader header{
+        .length = static_cast<std::uint16_t>(large.size()),
+        .msg_count = static_cast<std::uint8_t>(count)};
+    std::memcpy(large.data(), &header, sizeof(header));
+    EXPECT_EQ(CheckPacket(large), large.size() <= kMaxPacketBytes
+                                      ? PacketError::kNone
+                                      : PacketError::kWrongLength);
+  }
+
   // A type that does not belong to the kind of the packet.
   EXPECT_EQ(CheckPacket(MakePacket({}, SnapshotBegin{})),
             PacketError::kBadMessage);
