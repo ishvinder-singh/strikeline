@@ -29,6 +29,7 @@ target_compile_definitions(pricing_test PRIVATE SL_TEST_DATA="${CMAKE_CURRENT_SO
 sl_test(protocol_test LINKS sl_protocol SOURCES protocol/codec_test.cc protocol/describe.cc)
 
 sl_test(book_test LINKS sl_book SOURCES book/order_book_test.cc)
+sl_test(journal_test LINKS sl_journal SOURCES journal/journal_test.cc)
 
 # What several test programs share.
 add_library(sl_test_tools STATIC
@@ -47,10 +48,12 @@ if(NOT EMSCRIPTEN)
   add_test(NAME script.layering COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_layering.py)
   add_test(NAME script.python_decoder COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/decode_protocol.py
     --record $<TARGET_FILE:exchange_test>)
+  add_test(NAME script.python_reads_journal COMMAND Python3::Interpreter
+    ${PROJECT_SOURCE_DIR}/scripts/check_journal_reader.py $<TARGET_FILE:journal_test>)
   # Sanitizers add calls of their own, so the symbols of such a build say nothing.
   if(NOT SL_SANITIZE)
     add_test(NAME script.symbols COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_symbols.py
       $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol> $<TARGET_FILE:sl_book> $<TARGET_FILE:sl_exchange>
-      $<TARGET_FILE:sl_pricing> $<TARGET_FILE:sl_feed>)
+      $<TARGET_FILE:sl_pricing> $<TARGET_FILE:sl_feed> $<TARGET_FILE:sl_journal>)
   endif()
 endif()

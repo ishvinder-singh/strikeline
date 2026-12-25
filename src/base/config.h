@@ -32,6 +32,9 @@ class Config {
   void AddRealList(std::string section, std::string key,
                    std::vector<double>* value, double low, double high);
   void AddText(std::string section, std::string key, std::string* value);
+  // Like text, but Write leaves it out, because where a file lies is not a
+  // property of the run.
+  void AddPath(std::string section, std::string key, std::string* value);
   void AddChoice(std::string section, std::string key, std::string* value,
                  std::vector<std::string> choices);
 
@@ -39,7 +42,8 @@ class Config {
   // error, some variables may have changed.
   [[nodiscard]] std::string Read(std::string_view text);
 
-  // All keys with their current values, in a form that Read accepts.
+  // All keys with their current values, in a form that Read accepts, without
+  // paths.
   [[nodiscard]] std::string Write() const;
 
  private:
@@ -61,7 +65,8 @@ class Config {
   };
   struct Text {
     std::string* value;
-    std::vector<std::string> choices;  // empty: any text
+    std::vector<std::string> choices = {};  // empty: any text
+    bool is_path = false;
   };
   struct Entry {
     std::string section;

@@ -1,0 +1,217 @@
+#ifndef STRIKELINE_JOURNAL_RECORDS_H_
+#define STRIKELINE_JOURNAL_RECORDS_H_
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string>
+#include <type_traits>
+
+#include "base/time.h"
+#include "base/types.h"
+
+// What a journal can record. The table in records.cc names every field, for
+// people and for the reader in Python.
+
+namespace strikeline {
+
+// Both take two bytes in a file.
+// NOLINTNEXTLINE(performance-enum-size)
+enum class RecordType : std::uint16_t {
+  kFutureMove = 1,
+  kSurfaceChange = 2,
+  kTraderOrder = 3,
+  kRequest = 10,
+  kQuoteChange = 11,
+  kMatch = 12,
+  kProtectionActed = 13,
+  kConnectionChange = 14,
+  kEpochStarted = 15,
+  kPacketSent = 20,
+  kPacketReceived = 21,
+  kGapOpened = 22,
+  kGapClosed = 23,
+  kSilence = 24,
+  kSnapshotInstalled = 25,
+  kAudit = 26,
+};
+
+// NOLINTNEXTLINE(performance-enum-size)
+enum class Actor : std::uint16_t {
+  kWorld = 1,  // prices and traders
+  kExchange = 2,
+  kHotPath = 3,  // of the market maker: receives the future's feed
+  kFitPath = 4,  // of the market maker: receives the options' feed
+};
+inline constexpr std::size_t kActorCount = 4;
+
+struct Record {
+  static constexpr std::size_t kBodyBytes = 48;
+
+  TimeNs time = 0;
+  RecordType type{};
+  Actor actor{};
+  std::uint32_t number = 0;  // counts the records of the actor
+  std::array<std::byte, kBodyBytes> body{};
+};
+static_assert(sizeof(Record) == 64 &&
+              std::has_unique_object_representations_v<Record>);
+
+template <class Body>
+Record MakeRecord(TimeNs time, Actor actor, const Body& body) {
+  static_assert(sizeof(Body) <= Record::kBodyBytes &&
+                std::is_trivially_copyable_v<Body>);
+  Record record{.time = time, .type = Body::kType, .actor = actor};
+  std::memcpy(record.body.data(), &body, sizeof(Body));
+  return record;
+}
+
+// `record` must have the type of Body.
+template <class Body>
+Body BodyOf(const Record& record) {
+  Body body;
+  std::memcpy(&body, record.body.data(), sizeof(Body));
+  return body;
+}
+
+// The world
+
+struct FutureMove {
+  static constexpr RecordType kType = RecordType::kFutureMove;
+  Price old_value = {};
+  Price new_value = {};
+  std::uint64_t packet = 0;  // that announced it
+};
+
+struct SurfaceChange {
+  static constexpr RecordType kType = RecordType::kSurfaceChange;
+  double factor = 0;  // of all variances
+};
+
+enum class TraderKind : std::uint8_t { kOrdinary = 1, kSniper = 2 };
+
+struct TraderOrder {
+  static constexpr RecordType kType = RecordType::kTraderOrder;
+  std::uint32_t participant = 0;
+  Price price = {};
+  Qty qty = 0;
+  InstrumentId instrument = 0;
+  Side side = Side::kBid;
+  TraderKind trader = TraderKind::kOrdinary;
+};
+
+// The exchange
+
+// A message of a client, or an order of a trader in the exchange's process.
+struct RequestHandled {
+  static constexpr RecordType kType = RecordType::kRequest;
+  std::uint32_t participant = 0;
+  std::uint32_t seq = 0;           // of the client's message
+  std::uint32_t window_used = 0;   // requests that count against the limit
+  std::uint8_t message_type = 0;   // as on the wire
+  std::uint8_t reject_reason = 0;  // as on the wire, 0 if not rejected
+  std::uint16_t zero = 0;
+};
+
+// One side of a quote of a participant who logs on. There is no record per side
+// when all its quotes go at once: with a DeleteAllQuotes, when protection acts,
+// when the connection ends, and when an epoch starts.
+struct QuoteChange {
+  static constexpr RecordType kType = RecordType::kQuoteChange;
+  OrderId order_id = 0;  // 0: the side is empty now
+  std::uint32_t participant = 0;
+  Price price = {};
+  Qty open_qty = 0;
+  InstrumentId instrument = 0;
+  Side side = Side::kBid;
+  std::uint8_t zero = 0;
+};
+
+struct Match {
+  static constexpr RecordType kType = RecordType::kMatch;
+  TradeId trade_id = 0;
+  std::uint32_t resting_participant = 0;
+  std::uint32_t incoming_participant = 0;
+  Price price = {};
+  Qty qty = 0;
+  InstrumentId instrument = 0;
+  Side incoming_side = Side::kBid;
+  std::uint8_t resting_is_quote = 0;
+  std::uint32_t zero = 0;
+};
+
+struct ProtectionActed {
+  static constexpr RecordType kType = RecordType::kProtectionActed;
+  std::uint32_t participant = 0;
+  std::uint32_t deleted_quotes = 0;
+};
+
+// A participant has logged on, or its connection has ended.
+struct ConnectionChange {
+  static constexpr RecordType kType = RecordType::kConnectionChange;
+  std::uint32_t participant = 0;
+  std::uint32_t is_open = 0;
+};
+
+struct EpochStarted {
+  static constexpr RecordType kType = RecordType::kEpochStarted;
+  std::uint32_t epoch = 0;
+};
+
+// The feed
+
+// Only of the future's channel, whose packets the market maker reacts to.
+struct PacketSent {
+  static constexpr RecordType kType = RecordType::kPacketSent;
+  std::uint64_t seq = 0;
+};
+
+struct PacketReceived {
+  static constexpr RecordType kType = RecordType::kPacketReceived;
+  std::uint64_t seq = 0;
+  Product channel{};
+  std::uint8_t stream = 0;  // 0 line A, 1 line B, 2 snapshots
+  std::uint8_t kind = 0;    // as on the wire
+  std::uint8_t zero = 0;
+  std::uint32_t zero2 = 0;
+};
+
+// Something that happened to a receiver's book. `next_seq` is the packet that
+// the book needs next, after the event.
+template <RecordType kRecordType>
+struct ReceiverEvent {
+  static constexpr RecordType kType = kRecordType;
+  std::uint64_t next_seq = 0;
+  std::uint32_t epoch = 0;
+  Product channel{};
+  std::uint8_t zero = 0;
+  std::uint16_t zero2 = 0;
+};
+using GapOpened = ReceiverEvent<RecordType::kGapOpened>;
+using GapClosed = ReceiverEvent<RecordType::kGapClosed>;
+using SilenceStarted = ReceiverEvent<RecordType::kSilence>;
+using SnapshotInstalled = ReceiverEvent<RecordType::kSnapshotInstalled>;
+
+// A receiver has compared its book with a snapshot of the same moment.
+struct Audit {
+  static constexpr RecordType kType = RecordType::kAudit;
+  std::uint64_t last_seq = 0;  // the last packet in the book
+  std::uint64_t digest = 0;    // of the receiver's book
+  std::uint32_t epoch = 0;
+  Product channel{};
+  std::uint8_t zero = 0;
+  std::uint16_t zero2 = 0;
+};
+
+// Like "1500000 kExchange #3 Match trade_id=1 ...".
+std::string Describe(const Record& record);
+
+// All record types, actors and the file header as JSON, for readers in other
+// languages.
+std::string JournalFormat();
+
+}  // namespace strikeline
+
+#endif  // STRIKELINE_JOURNAL_RECORDS_H_

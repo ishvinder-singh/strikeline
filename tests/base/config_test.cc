@@ -113,5 +113,16 @@ TEST(Config, WritesWhatItReads) {
   EXPECT_EQ(Register(copy).Write(), text);
 }
 
+TEST(Config, DoesNotWritePaths) {
+  std::string path;
+  std::string text;
+  Config config;
+  config.AddPath("world", "moves_file", &path);
+  config.AddText("world", "note", &text);
+  EXPECT_EQ(config.Read("[world]\nmoves_file = a.txt\nnote = b"), "");
+  EXPECT_EQ(path, "a.txt");
+  EXPECT_EQ(config.Write(), "[world]\nnote = b\n");
+}
+
 }  // namespace
 }  // namespace strikeline

@@ -106,7 +106,12 @@ void Config::AddRealList(std::string section, std::string key,
 }
 
 void Config::AddText(std::string section, std::string key, std::string* value) {
-  entries_.push_back({std::move(section), std::move(key), Text{value, {}}});
+  entries_.push_back({std::move(section), std::move(key), Text{value}});
+}
+
+void Config::AddPath(std::string section, std::string key, std::string* value) {
+  entries_.push_back({std::move(section), std::move(key),
+                      Text{.value = value, .is_path = true}});
 }
 
 void Config::AddChoice(std::string section, std::string key, std::string* value,
@@ -227,6 +232,8 @@ std::string Config::Write() const {
   std::string text;
   std::string_view section;
   for (const Entry& entry : entries_) {
+    const Text* const as_text = std::get_if<Text>(&entry.target);
+    if (as_text != nullptr && as_text->is_path) continue;
     if (entry.section != section) text += "[" + entry.section + "]\n";
     section = entry.section;
     text += entry.key + " = " + std::visit(Formatter{}, entry.target) + "\n";

@@ -14,6 +14,7 @@ RULES = {
     "exchange": ({"base", "protocol", "book", "journal"}, 1400),
     "feed": ({"base", "protocol", "book"}, 450),
     "pricing": ({"base"}, 700),
+    "journal": ({"base"}, 700),
 }
 
 

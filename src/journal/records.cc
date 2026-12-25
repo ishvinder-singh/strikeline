@@ -1,0 +1,246 @@
+#include "journal/records.h"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+
+#include "base/types.h"
+#include "journal/journal.h"
+
+namespace strikeline {
+namespace {
+
+struct Field {
+  std::string_view name;
+  std::size_t offset;
+  char format;  // in the language of Python's module "struct"
+};
+
+struct Layout {
+  RecordType type;
+  std::string_view name;
+  std::size_t size;
+  std::span<const Field> fields;
+};
+
+template <class T>
+consteval char FormatOf() {
+  if constexpr (std::is_enum_v<T>) {
+    return FormatOf<std::underlying_type_t<T>>();
+  } else if constexpr (std::is_same_v<T, Price>) {
+    return FormatOf<std::int32_t>();
+  } else if constexpr (std::is_same_v<T, double>) {
+    return 'd';
+  } else {
+    static_assert(std::is_integral_v<T>);
+    constexpr std::string_view kSigned = "bh?i???q";
+    constexpr std::string_view kUnsigned = "BH?I???Q";
+    return (std::is_signed_v<T> ? kSigned : kUnsigned)[sizeof(T) - 1];
+  }
+}
+
+consteval std::size_t SizeOf(char format) {
+  switch (format) {
+    case 'b':
+    case 'B':
+      return 1;
+    case 'h':
+    case 'H':
+      return 2;
+    case 'i':
+    case 'I':
+      return 4;
+    default:
+      return 8;
+  }
+}
+
+#define SL_FIELD(record, field) \
+  Field { #field, offsetof(record, field), FormatOf<decltype(record::field)>() }
+
+constexpr std::array kFutureMove = {SL_FIELD(FutureMove, old_value),
+                                    SL_FIELD(FutureMove, new_value),
+                                    SL_FIELD(FutureMove, packet)};
+constexpr std::array kSurfaceChange = {SL_FIELD(SurfaceChange, factor)};
+constexpr std::array kTraderOrder = {
+    SL_FIELD(TraderOrder, participant), SL_FIELD(TraderOrder, price),
+    SL_FIELD(TraderOrder, qty),         SL_FIELD(TraderOrder, instrument),
+    SL_FIELD(TraderOrder, side),        SL_FIELD(TraderOrder, trader)};
+constexpr std::array kRequest = {SL_FIELD(RequestHandled, participant),
+                                 SL_FIELD(RequestHandled, seq),
+                                 SL_FIELD(RequestHandled, window_used),
+                                 SL_FIELD(RequestHandled, message_type),
+                                 SL_FIELD(RequestHandled, reject_reason),
+                                 SL_FIELD(RequestHandled, zero)};
+constexpr std::array kQuoteChange = {
+    SL_FIELD(QuoteChange, order_id),   SL_FIELD(QuoteChange, participant),
+    SL_FIELD(QuoteChange, price),      SL_FIELD(QuoteChange, open_qty),
+    SL_FIELD(QuoteChange, instrument), SL_FIELD(QuoteChange, side),
+    SL_FIELD(QuoteChange, zero)};
+constexpr std::array kMatch = {SL_FIELD(Match, trade_id),
+                               SL_FIELD(Match, resting_participant),
+                               SL_FIELD(Match, incoming_participant),
+                               SL_FIELD(Match, price),
+                               SL_FIELD(Match, qty),
+                               SL_FIELD(Match, instrument),
+                               SL_FIELD(Match, incoming_side),
+                               SL_FIELD(Match, resting_is_quote),
+                               SL_FIELD(Match, zero)};
+constexpr std::array kProtectionActed = {
+    SL_FIELD(ProtectionActed, participant),
+    SL_FIELD(ProtectionActed, deleted_quotes)};
+constexpr std::array kConnectionChange = {
+    SL_FIELD(ConnectionChange, participant),
+    SL_FIELD(ConnectionChange, is_open)};
+constexpr std::array kEpochStarted = {SL_FIELD(EpochStarted, epoch)};
+constexpr std::array kPacketSent = {SL_FIELD(PacketSent, seq)};
+constexpr std::array kPacketReceived = {
+    SL_FIELD(PacketReceived, seq),    SL_FIELD(PacketReceived, channel),
+    SL_FIELD(PacketReceived, stream), SL_FIELD(PacketReceived, kind),
+    SL_FIELD(PacketReceived, zero),   SL_FIELD(PacketReceived, zero2)};
+// The same for every ReceiverEvent.
+constexpr std::array kReceiverEvent = {
+    SL_FIELD(GapOpened, next_seq), SL_FIELD(GapOpened, epoch),
+    SL_FIELD(GapOpened, channel), SL_FIELD(GapOpened, zero),
+    SL_FIELD(GapOpened, zero2)};
+constexpr std::array kAudit = {
+    SL_FIELD(Audit, last_seq), SL_FIELD(Audit, digest), SL_FIELD(Audit, epoch),
+    SL_FIELD(Audit, channel),  SL_FIELD(Audit, zero),   SL_FIELD(Audit, zero2)};
+#undef SL_FIELD
+
+template <class Body>
+consteval Layout LayoutOf(std::string_view name,
+                          std::span<const Field> fields) {
+  return {Body::kType, name, sizeof(Body), fields};
+}
+
+constexpr std::array kLayouts = {
+    LayoutOf<FutureMove>("FutureMove", kFutureMove),
+    LayoutOf<SurfaceChange>("SurfaceChange", kSurfaceChange),
+    LayoutOf<TraderOrder>("TraderOrder", kTraderOrder),
+    LayoutOf<RequestHandled>("RequestHandled", kRequest),
+    LayoutOf<QuoteChange>("QuoteChange", kQuoteChange),
+    LayoutOf<Match>("Match", kMatch),
+    LayoutOf<ProtectionActed>("ProtectionActed", kProtectionActed),
+    LayoutOf<ConnectionChange>("ConnectionChange", kConnectionChange),
+    LayoutOf<EpochStarted>("EpochStarted", kEpochStarted),
+    LayoutOf<PacketSent>("PacketSent", kPacketSent),
+    LayoutOf<PacketReceived>("PacketReceived", kPacketReceived),
+    LayoutOf<GapOpened>("GapOpened", kReceiverEvent),
+    LayoutOf<GapClosed>("GapClosed", kReceiverEvent),
+    LayoutOf<SilenceStarted>("SilenceStarted", kReceiverEvent),
+    LayoutOf<SnapshotInstalled>("SnapshotInstalled", kReceiverEvent),
+    LayoutOf<Audit>("Audit", kAudit)};
+
+// Whether the fields cover the record from its first byte to its last: none is
+// missing here, and the compiler has added no padding.
+consteval bool HasNoHole(const Layout& layout) {
+  std::size_t end = 0;
+  for (const Field& field : layout.fields) {
+    if (field.offset != end) return false;
+    end += SizeOf(field.format);
+  }
+  return end == layout.size && end <= Record::kBodyBytes;
+}
+static_assert(std::ranges::all_of(kLayouts, HasNoHole));
+
+constexpr std::array<std::string_view, kActorCount> kActorNames = {
+    "world", "exchange", "hot path", "fit path"};
+
+template <class T>
+std::string Format(std::span<const std::byte> bytes) {
+  T value{};
+  std::memcpy(&value, bytes.data(), sizeof(T));
+  std::array<char, 32> text{};
+  const auto [end, error] =
+      std::to_chars(text.data(), text.data() + text.size(), value);
+  return {text.data(), end};
+}
+
+std::string FormatValue(char format, std::span<const std::byte> bytes) {
+  switch (format) {
+    case 'B':
+      return Format<std::uint8_t>(bytes);
+    case 'H':
+      return Format<std::uint16_t>(bytes);
+    case 'i':
+      return Format<std::int32_t>(bytes);
+    case 'I':
+      return Format<std::uint32_t>(bytes);
+    case 'Q':
+      return Format<std::uint64_t>(bytes);
+    case 'd':
+      return Format<double>(bytes);
+    default:
+      return "?";
+  }
+}
+
+bool IsReserved(const Field& field) { return field.name.starts_with("zero"); }
+
+std::string Quote(std::string_view text) {
+  return '"' + std::string(text) + '"';
+}
+
+}  // namespace
+
+std::string Describe(const Record& record) {
+  const auto actor = static_cast<std::size_t>(record.actor);
+  std::string text = std::to_string(record.time) + " ";
+  text += actor >= 1 && actor <= kActorCount
+              ? std::string(kActorNames[actor - 1])
+              : "actor " + std::to_string(actor);
+  text += " #" + std::to_string(record.number) + " ";
+  const auto* const layout =
+      std::ranges::find(kLayouts, record.type, &Layout::type);
+  if (layout == kLayouts.end()) {
+    return text + "type " +
+           std::to_string(static_cast<std::uint16_t>(record.type));
+  }
+  text += layout->name;
+  for (const Field& field : layout->fields) {
+    if (IsReserved(field)) continue;
+    text +=
+        " " + std::string(field.name) + "=" +
+        FormatValue(field.format, std::span(record.body).subspan(field.offset));
+  }
+  return text;
+}
+
+std::string JournalFormat() {
+  std::string text =
+      "{\n  \"version\": " + std::to_string(JournalHeader::kVersion) +
+      ",\n  \"magic\": " + Quote(JournalHeader::kMagic) +
+      ",\n  \"header\": " + Quote(JournalHeader::kFormat) +
+      ",\n  \"record\": \"<qHHI48s\",\n  \"actors\": {";
+  for (std::size_t i = 0; i < kActorCount; ++i) {
+    text += (i == 0 ? "" : ", ") + Quote(std::to_string(i + 1)) + ": " +
+            Quote(kActorNames[i]);
+  }
+  text += "},\n  \"records\": {";
+  for (const Layout& layout : kLayouts) {
+    text += &layout == kLayouts.data() ? "\n" : ",\n";
+    text += "    " +
+            Quote(std::to_string(static_cast<std::uint16_t>(layout.type))) +
+            ": {\"name\": " + Quote(layout.name) + ", \"fields\": [";
+    bool first = true;
+    for (const Field& field : layout.fields) {
+      if (IsReserved(field)) continue;
+      text += (first ? "[" : ", [") + Quote(field.name) + ", " +
+              Quote(std::string(1, field.format)) + ", " +
+              std::to_string(field.offset) + "]";
+      first = false;
+    }
+    text += "]}";
+  }
+  return text + "\n  }\n}\n";
+}
+
+}  // namespace strikeline

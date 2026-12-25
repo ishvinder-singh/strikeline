@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "magic": "SLJOURN1",
+  "header": "<8sHHIQ40s",
+  "record": "<qHHI48s",
+  "actors": {"1": "world", "2": "exchange", "3": "hot path", "4": "fit path"},
+  "records": {
+    "1": {"name": "FutureMove", "fields": [["old_value", "i", 0], ["new_value", "i", 4], ["packet", "Q", 8]]},
+    "2": {"name": "SurfaceChange", "fields": [["factor", "d", 0]]},
+    "3": {"name": "TraderOrder", "fields": [["participant", "I", 0], ["price", "i", 4], ["qty", "i", 8], ["instrument", "H", 12], ["side", "B", 14], ["trader", "B", 15]]},
+    "10": {"name": "RequestHandled", "fields": [["participant", "I", 0], ["seq", "I", 4], ["window_used", "I", 8], ["message_type", "B", 12], ["reject_reason", "B", 13]]},
+    "11": {"name": "QuoteChange", "fields": [["order_id", "Q", 0], ["participant", "I", 8], ["price", "i", 12], ["open_qty", "i", 16], ["instrument", "H", 20], ["side", "B", 22]]},
+    "12": {"name": "Match", "fields": [["trade_id", "Q", 0], ["resting_participant", "I", 8], ["incoming_participant", "I", 12], ["price", "i", 16], ["qty", "i", 20], ["instrument", "H", 24], ["incoming_side", "B", 26], ["resting_is_quote", "B", 27]]},
+    "13": {"name": "ProtectionActed", "fields": [["participant", "I", 0], ["deleted_quotes", "I", 4]]},
+    "14": {"name": "ConnectionChange", "fields": [["participant", "I", 0], ["is_open", "I", 4]]},
+    "15": {"name": "EpochStarted", "fields": [["epoch", "I", 0]]},
+    "20": {"name": "PacketSent", "fields": [["seq", "Q", 0]]},
+    "21": {"name": "PacketReceived", "fields": [["seq", "Q", 0], ["channel", "B", 8], ["stream", "B", 9], ["kind", "B", 10]]},
+    "22": {"name": "GapOpened", "fields": [["next_seq", "Q", 0], ["epoch", "I", 8], ["channel", "B", 12]]},
+    "23": {"name": "GapClosed", "fields": [["next_seq", "Q", 0], ["epoch", "I", 8], ["channel", "B", 12]]},
+    "24": {"name": "SilenceStarted", "fields": [["next_seq", "Q", 0], ["epoch", "I", 8], ["channel", "B", 12]]},
+    "25": {"name": "SnapshotInstalled", "fields": [["next_seq", "Q", 0], ["epoch", "I", 8], ["channel", "B", 12]]},
+    "26": {"name": "Audit", "fields": [["last_seq", "Q", 0], ["digest", "Q", 8], ["epoch", "I", 16], ["channel", "B", 20]]}
+  }
+}
