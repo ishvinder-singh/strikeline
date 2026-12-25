@@ -15,6 +15,7 @@
 #include "exchange/exchange_config.h"
 #include "exchange/exchange_sink.h"
 #include "exchange/matching.h"
+#include "journal/records.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
 
@@ -41,7 +42,7 @@ Exchange::Exchange(const ExchangeConfig& config, TimeNs now)
                    config.snapshot_interval_future),
       options_feed_(Product::kOptions, config.heartbeat_interval,
                     config.snapshot_interval_options),
-      matching_(config, future_feed_, options_feed_),
+      matching_(config, future_feed_, options_feed_, records_),
       deferred_(config.max_deferred_orders) {
   SL_CHECK(!config.participants.empty() &&
            config.participants.size() <= kMaxParticipants);
@@ -54,6 +55,11 @@ Exchange::Exchange(const ExchangeConfig& config, TimeNs now)
   connections_.reserve(kMaxConnections);
   for (std::size_t i = 0; i < kMaxConnections; ++i)
     connections_.emplace_back(config.max_unsent_bytes);
+  // One order can trade with every resting order.
+  records_.reserve(2 * config.max_resting_orders + 2 * kMaxQuoteEntries +
+                   kMaxConnections);
+  records_.push_back(
+      MakeRecord(now, Actor::kExchange, EpochStarted{.epoch = epoch_}));
   matching_.Restart(epoch_);
   future_feed_.Restart(now, epoch_);
   options_feed_.Restart(now, epoch_);
@@ -102,6 +108,7 @@ void Exchange::OnMessage(TimeNs now, ConnectionId connection,
                          ExchangeSink& sink) {
   Connection& c = connections_[connection];
   const auto header = Load<MessageHeader>(message);
+  if (c.participant != kNobody) SetRequest(now, c.participant, header);
   if (header.seq != c.next_seq) {
     RejectAndClose(now, connection, header.seq, RejectReason::kSequence, sink);
     return;
@@ -121,7 +128,9 @@ void Exchange::OnMessage(TimeNs now, ConnectionId connection,
   Participant& participant = participants_[id];
   const bool fits = LengthFitsType(message);
   const bool is_free = header.type == MessageType::kHeartbeat && fits;
-  if (!is_free && !participant.window.Accept(now)) {
+  const bool accepted = is_free || participant.window.Accept(now);
+  SetRequest(now, id, header);
+  if (!accepted) {
     if (++participant.rejects_in_a_row == config_.reject_limit) {
       RejectAndClose(now, connection, header.seq, RejectReason::kThrottled,
                      sink);
@@ -177,10 +186,22 @@ void Exchange::LogOn(TimeNs now, ConnectionId connection,
           .window_used = participant.window.Used(now)},
       missed);
   c.last_received = c.last_sent = now;
+  records_.push_back(MakeRecord(
+      now, Actor::kExchange,
+      ConnectionChange{.participant = logon.participant, .is_open = 1}));
   Flush(connection, sink);
+  Publish(now, sink);
 }
 
 // Requests
+
+void Exchange::SetRequest(TimeNs now, ParticipantId participant,
+                          const MessageHeader& header) {
+  request_ = {.participant = participant,
+              .seq = header.seq,
+              .window_used = participants_[participant].window.Used(now),
+              .message_type = static_cast<std::uint8_t>(header.type)};
+}
 
 void Exchange::OnRequest(TimeNs now, ParticipantId participant,
                          std::span<const std::byte> message) {
@@ -341,7 +362,7 @@ void Exchange::EnterOrder(TimeNs now, ParticipantId participant,
   }
 }
 
-void Exchange::ReleaseDeferredOrder(TimeNs now, ExchangeSink& sink) {
+void Exchange::ReleaseDeferred(TimeNs now, ExchangeSink& sink) {
   const DeferredOrder deferred = deferred_.front();
   deferred_.pop_front();
   EnterOrder(now, deferred.participant, deferred.request_seq, deferred.order);
@@ -368,8 +389,13 @@ void Exchange::OnOrder(TimeNs now, ParticipantId participant,
                        const NewOrder& order, ExchangeSink& sink) {
   Participant& p = participants_.at(participant);
   SL_CHECK(!p.config.may_log_on);
-  if (!p.window.Accept(now)) return;
-  OnNewOrder(now, participant, 0, order);
+  const bool accepted = p.window.Accept(now);
+  SetRequest(now, participant, {.type = MessageType::kNewOrder});
+  if (accepted) {
+    OnNewOrder(now, participant, 0, order);
+  } else {
+    RespondReject(now, participant, 0, RejectReason::kThrottled);
+  }
   Finish(now, sink);
 }
 
@@ -451,6 +477,8 @@ void Exchange::Respond(TimeNs now, ParticipantId participant, Message message) {
 
 void Exchange::RespondReject(TimeNs now, ParticipantId participant,
                              std::uint32_t request_seq, RejectReason reason) {
+  // There is none at the release of a deferred order.
+  if (request_) request_->reject_reason = static_cast<std::uint8_t>(reason);
   Respond(now, participant,
           Reject{.request_seq = request_seq, .reason = reason});
 }
@@ -467,16 +495,20 @@ void Exchange::AddOutput(TimeNs now, Connection& connection,
 void Exchange::Finish(TimeNs now, ExchangeSink& sink) {
   for (ConnectionId i = 0; i < connections_.size(); ++i)
     if (connections_[i].open) Flush(i, sink);
-  PublishFeeds(now, sink);
+  Publish(now, sink);
 
   for (ParticipantId i = 0; i < participants_.size(); ++i) {
     Participant& participant = participants_[i];
     if (!participant.protection_due) continue;
     ResetProtectionCount(participant);
     participant.quotes_blocked = true;
-    Respond(now, i, QuotesDeleted{.count = matching_.DeleteQuotes(i)});
+    const std::uint32_t count = matching_.DeleteQuotes(i);
+    records_.push_back(
+        MakeRecord(now, Actor::kExchange,
+                   ProtectionActed{.participant = i, .deleted_quotes = count}));
+    Respond(now, i, QuotesDeleted{.count = count});
     Flush(participant.connection, sink);
-    PublishFeeds(now, sink);
+    Publish(now, sink);
   }
   for (ConnectionId i = 0; i < connections_.size(); ++i)
     if (connections_[i].open && connections_[i].overflowed) Close(now, i, sink);
@@ -494,7 +526,14 @@ void Exchange::Flush(ConnectionId connection, ExchangeSink& sink) {
   }
 }
 
-void Exchange::PublishFeeds(TimeNs now, ExchangeSink& sink) {
+void Exchange::Publish(TimeNs now, ExchangeSink& sink) {
+  if (request_) sink.Journal(MakeRecord(now, Actor::kExchange, *request_));
+  request_.reset();
+  for (Record& record : records_) {
+    record.time = now;
+    sink.Journal(record);
+  }
+  records_.clear();
   future_feed_.Publish(now, sink);
   options_feed_.Publish(now, sink);
 }
@@ -535,7 +574,9 @@ void Exchange::EndConnection(TimeNs now, ConnectionId connection,
     if (order.participant != c.participant) deferred_.push_back(order);
   }
   matching_.DeleteEverything(c.participant);
-  PublishFeeds(now, sink);
+  records_.push_back(MakeRecord(
+      now, Actor::kExchange, ConnectionChange{.participant = c.participant}));
+  Publish(now, sink);
 }
 
 void Exchange::EndSession(Participant& participant) {
@@ -552,7 +593,13 @@ void Exchange::Restart(TimeNs now, ExchangeSink& sink) {
     if (!connections_[i].open) continue;
     sink.Close(i);
     connections_[i].open = false;
+    if (connections_[i].participant == kNobody) continue;
+    records_.push_back(MakeRecord(
+        now, Actor::kExchange,
+        ConnectionChange{.participant = connections_[i].participant}));
   }
+  records_.push_back(
+      MakeRecord(now, Actor::kExchange, EpochStarted{.epoch = epoch_}));
   for (Participant& p : participants_) {
     EndSession(p);
     p.window.Clear();
@@ -562,14 +609,14 @@ void Exchange::Restart(TimeNs now, ExchangeSink& sink) {
   matching_.Restart(epoch_);
   future_feed_.Restart(now, epoch_);
   options_feed_.Restart(now, epoch_);
+  Publish(now, sink);
 }
 
 // Timers
 
 TimeNs Exchange::NextTimer() const {
   TimeNs next =
-      std::min({deferred_.empty() ? kNever : deferred_.front().release,
-                future_feed_.next_heartbeat(), future_feed_.next_snapshot(),
+      std::min({future_feed_.next_heartbeat(), future_feed_.next_snapshot(),
                 options_feed_.next_heartbeat(), options_feed_.next_snapshot()});
   for (const Connection& c : connections_) {
     if (!c.open) continue;
@@ -581,8 +628,6 @@ TimeNs Exchange::NextTimer() const {
 }
 
 void Exchange::OnTimer(TimeNs now, ExchangeSink& sink) {
-  if (!deferred_.empty() && deferred_.front().release <= now)
-    return ReleaseDeferredOrder(now, sink);
   for (const Product channel : {Product::kFuture, Product::kOptions}) {
     FeedPublisher& feed =
         channel == Product::kFuture ? future_feed_ : options_feed_;

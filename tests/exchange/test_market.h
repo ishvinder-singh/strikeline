@@ -14,10 +14,12 @@
 #include "exchange/exchange.h"
 #include "exchange/exchange_config.h"
 #include "exchange/exchange_sink.h"
+#include "journal/records.h"
 #include "protocol/order_messages.h"
 #include "protocol/stream_decoder.h"
 #include "protocol/wire.h"
 #include "tests/exchange/feed_checker.h"
+#include "tests/exchange/journal_checker.h"
 
 namespace strikeline {
 
@@ -32,7 +34,7 @@ inline constexpr ParticipantId kSniper = 5;  // in the process, limited
 ExchangeConfig SmallExchange();
 
 // An exchange, its clients and the receivers of its feed, joined by a network
-// without delay and loss. It checks the feed after every step.
+// without delay and loss. It checks the feed and the journal after every step.
 class TestMarket final : public ExchangeSink {
  public:
   explicit TestMarket(const ExchangeConfig& config = SmallExchange());
@@ -93,6 +95,7 @@ class TestMarket final : public ExchangeSink {
   // Messages to clients and packets on line A in the sequence in which they
   // left, like "to 0: Ack ..." and "packet on 2".
   std::vector<std::string> TakeEvents();
+  std::vector<std::string> TakeRecords() { return journal_.Take(); }
 
   // ExchangeSink
   std::size_t Send(ConnectionId connection,
@@ -100,6 +103,7 @@ class TestMarket final : public ExchangeSink {
   void Close(ConnectionId connection) override;
   void SendPacket(Product channel, FeedStream stream,
                   std::span<const std::byte> packet) override;
+  void Journal(const Record& record) override;
 
  private:
   struct Client {
@@ -118,14 +122,17 @@ class TestMarket final : public ExchangeSink {
   [[nodiscard]] std::uint64_t ToWire() const {
     return static_cast<std::uint64_t>(now_);
   }
-  // Compares the exchange's books with those that the feed describes.
-  void CheckFeed();
+  // Compares the exchange's books with those that the feed and the journal
+  // describe.
+  void Check();
 
+  ExchangeConfig config_;
   TimeNs now_ = 0;
   bool client_heartbeats_ = true;
   std::array<Client, kMaxConnections> clients_;
   FeedChecker future_feed_;
   FeedChecker options_feed_;
+  JournalChecker journal_;
   std::vector<std::string> events_;
   Exchange exchange_;
 };

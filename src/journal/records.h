@@ -104,7 +104,8 @@ struct TraderOrder {
 
 // The exchange
 
-// A message of a client, or an order of a trader in the exchange's process.
+// A message of a participant that is logged on, or an order of a trader in the
+// exchange's process. What it caused follows.
 struct RequestHandled {
   static constexpr RecordType kType = RecordType::kRequest;
   std::uint32_t participant = 0;
@@ -116,8 +117,8 @@ struct RequestHandled {
 };
 
 // One side of a quote of a participant who logs on. There is no record per side
-// when all its quotes go at once: with a DeleteAllQuotes, when protection acts,
-// when the connection ends, and when an epoch starts.
+// when all its quotes go at once: with a DeleteAllQuotes that is not rejected,
+// when protection acts, when the connection ends, and when an epoch starts.
 struct QuoteChange {
   static constexpr RecordType kType = RecordType::kQuoteChange;
   OrderId order_id = 0;  // 0: the side is empty now
@@ -129,7 +130,7 @@ struct QuoteChange {
   std::uint8_t zero = 0;
 };
 
-struct Match {
+struct MatchMade {
   static constexpr RecordType kType = RecordType::kMatch;
   TradeId trade_id = 0;
   std::uint32_t resting_participant = 0;

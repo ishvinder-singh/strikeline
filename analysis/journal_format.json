@@ -10,7 +10,7 @@
     "3": {"name": "TraderOrder", "fields": [["participant", "I", 0], ["price", "i", 4], ["qty", "i", 8], ["instrument", "H", 12], ["side", "B", 14], ["trader", "B", 15]]},
     "10": {"name": "RequestHandled", "fields": [["participant", "I", 0], ["seq", "I", 4], ["window_used", "I", 8], ["message_type", "B", 12], ["reject_reason", "B", 13]]},
     "11": {"name": "QuoteChange", "fields": [["order_id", "Q", 0], ["participant", "I", 8], ["price", "i", 12], ["open_qty", "i", 16], ["instrument", "H", 20], ["side", "B", 22]]},
-    "12": {"name": "Match", "fields": [["trade_id", "Q", 0], ["resting_participant", "I", 8], ["incoming_participant", "I", 12], ["price", "i", 16], ["qty", "i", 20], ["instrument", "H", 24], ["incoming_side", "B", 26], ["resting_is_quote", "B", 27]]},
+    "12": {"name": "MatchMade", "fields": [["trade_id", "Q", 0], ["resting_participant", "I", 8], ["incoming_participant", "I", 12], ["price", "i", 16], ["qty", "i", 20], ["instrument", "H", 24], ["incoming_side", "B", 26], ["resting_is_quote", "B", 27]]},
     "13": {"name": "ProtectionActed", "fields": [["participant", "I", 0], ["deleted_quotes", "I", 4]]},
     "14": {"name": "ConnectionChange", "fields": [["participant", "I", 0], ["is_open", "I", 4]]},
     "15": {"name": "EpochStarted", "fields": [["epoch", "I", 0]]},

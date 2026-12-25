@@ -11,6 +11,7 @@
 #include "base/types.h"
 #include "book/order_book.h"
 #include "exchange/exchange_sink.h"
+#include "journal/records.h"
 #include "protocol/feed_messages.h"
 #include "protocol/wire.h"
 
@@ -101,6 +102,8 @@ void FeedPublisher::SendPending(TimeNs now, PacketKind kind, std::uint64_t& seq,
     }
     header.length = static_cast<std::uint16_t>(sizeof(header) + taken);
     if (taken == rest.size()) header.flags = kLastPacket;
+    if (channel_ == Product::kFuture && kind == PacketKind::kIncremental)
+      sink.Journal(MakeRecord(now, Actor::kExchange, PacketSent{.seq = seq}));
 
     std::array<std::byte, kMaxPacketBytes> packet{};
     std::memcpy(packet.data(), &header, sizeof(header));

@@ -33,7 +33,7 @@ sl_test(journal_test LINKS sl_journal SOURCES journal/journal_test.cc)
 
 # What several test programs share.
 add_library(sl_test_tools STATIC
-  exchange/feed_checker.cc exchange/message_dump.cc exchange/test_market.cc protocol/describe.cc
+  exchange/feed_checker.cc exchange/journal_checker.cc exchange/message_dump.cc exchange/test_market.cc protocol/describe.cc
   reference/reference_exchange.cc)
 target_include_directories(sl_test_tools PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(sl_test_tools PUBLIC sl_exchange GTest::gtest)

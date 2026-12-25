@@ -36,6 +36,8 @@ class FeedPublisher {
   // Sends a whole cycle. No transaction may be open.
   void SendSnapshot(TimeNs now, const OrderBook& book, ExchangeSink& sink);
 
+  // The number of the last incremental packet.
+  [[nodiscard]] std::uint64_t seq() const { return seq_; }
   [[nodiscard]] TimeNs next_heartbeat() const { return next_heartbeat_; }
   [[nodiscard]] TimeNs next_snapshot() const { return next_snapshot_; }
 
@@ -49,7 +51,7 @@ class FeedPublisher {
   TimeNs heartbeat_interval_;
   TimeNs snapshot_interval_;
   std::uint16_t epoch_ = 0;
-  std::uint64_t seq_ = 0;           // of the last incremental packet
+  std::uint64_t seq_ = 0;
   std::uint64_t snapshot_seq_ = 0;  // of the last snapshot packet
   std::uint64_t cycle_ = 0;
   TimeNs next_heartbeat_ = kNever;

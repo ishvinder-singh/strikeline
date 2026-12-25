@@ -12,6 +12,7 @@
 #include "exchange/exchange.h"
 #include "exchange/exchange_config.h"
 #include "exchange/exchange_sink.h"
+#include "journal/records.h"
 #include "protocol/feed_decoder.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
@@ -59,6 +60,9 @@ class Client final : public ExchangeSink {
   void SendPacket(Product /*channel*/, FeedStream /*stream*/,
                   std::span<const std::byte> packet) override {
     SL_CHECK(CheckPacket(packet) == PacketError::kNone);
+  }
+  void Journal(const Record& record) override {
+    SL_CHECK(record.actor == Actor::kExchange);
   }
 
  private:
@@ -129,6 +133,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
     const auto size_or_event = std::to_integer<std::uint8_t>(rest[0]);
     rest = rest.subspan(1);
     now += size_or_event == kPause ? kSecond / 2 : 100;
+    while (exchange.NextRelease() <= now) exchange.ReleaseDeferred(now, client);
     while (exchange.NextTimer() <= now) exchange.OnTimer(now, client);
     // Replaces what the client has bought and sold.
     exchange.OnQuotes(now, kQuoter, std::span(&quote, 1), client);

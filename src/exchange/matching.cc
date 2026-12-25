@@ -12,6 +12,7 @@
 #include "book/order_book.h"
 #include "exchange/exchange_config.h"
 #include "exchange/feed_publisher.h"
+#include "journal/records.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 
@@ -26,11 +27,12 @@ bool Crosses(Side side, Price price, Price resting) {
 }  // namespace
 
 Matching::Matching(const ExchangeConfig& config, FeedPublisher& future_feed,
-                   FeedPublisher& options_feed)
+                   FeedPublisher& options_feed, std::vector<Record>& journal)
     : option_count_(config.option_count),
       participant_count_(config.participants.size()),
       future_feed_(future_feed),
       options_feed_(options_feed),
+      journal_(journal),
       future_(kFutureId, 1, config.max_resting_orders),
       options_(1, option_count_, config.max_resting_orders),
       quotes_(participant_count_ * option_count_) {
@@ -38,6 +40,8 @@ Matching::Matching(const ExchangeConfig& config, FeedPublisher& future_feed,
   SL_CHECK(config.max_resting_orders <= kMaxRestingOrders);
   for (std::vector<Owner>& owners : owners_)
     owners.resize(config.max_resting_orders);
+  for (std::size_t i = 0; i < participant_count_; ++i)
+    quotes_are_journaled_[i] = config.participants[i].may_log_on;
   trades_.reserve(config.max_resting_orders);
   doomed_.reserve(config.max_resting_orders);
 }
@@ -122,6 +126,19 @@ bool Matching::Match(const Incoming& order, Qty& qty) {
                           .trade_id = trade.id,
                           .price = trade.price,
                           .qty = traded});
+    journal_.push_back(MakeRecord(
+        0, Actor::kExchange,
+        MatchMade{.trade_id = trade.id,
+                  .resting_participant = owner.participant,
+                  .incoming_participant = order.owner.participant,
+                  .price = trade.price,
+                  .qty = traded,
+                  .instrument = order.instrument,
+                  .incoming_side = order.side,
+                  .resting_is_quote =
+                      owner.is_quote ? std::uint8_t{1} : std::uint8_t{0}}));
+    if (owner.is_quote)
+      JournalQuote(owner.participant, resting.instrument, resting.side);
   }
   return true;
 }
@@ -172,9 +189,11 @@ std::uint8_t Matching::EnterQuote(ParticipantId participant,
                        bid.price >= ask.price;
 
   // Old quotes leave on both sides before a new one enters.
+  std::array<bool, 2> had_quote{};
   for (const Side side : kSides) {
     NewQuote& quote = quotes[IndexOf(side)];
     const OrderId old = QuoteOf(participant, entry.instrument, side);
+    had_quote[IndexOf(side)] = old != 0;
     if (quote.status == QuoteStatus::kNew) {
       if (crossed || !IsValidPrice(entry.instrument, quote.price) ||
           !IsValidQty(quote.qty)) {
@@ -193,8 +212,12 @@ std::uint8_t Matching::EnterQuote(ParticipantId participant,
   for (const Side side : kSides) {
     NewQuote& quote = quotes[IndexOf(side)];
     OrderId& id = QuoteOf(participant, entry.instrument, side);
-    if (quote.status == QuoteStatus::kKept) {
-      if (options_.order(options_.Find(id)).qty > quote.qty) {
+    bool changed = had_quote[IndexOf(side)];
+    if (quote.status == QuoteStatus::kNotSelected) {
+      changed = false;
+    } else if (quote.status == QuoteStatus::kKept) {
+      changed = options_.order(options_.Find(id)).qty > quote.qty;
+      if (changed) {
         SL_CHECK(options_.Reduce(id, quote.qty) == BookError::kNone);
         options_feed_.Add(OrderReduce{.side = side,
                                       .instrument = entry.instrument,
@@ -214,8 +237,10 @@ std::uint8_t Matching::EnterQuote(ParticipantId participant,
               .id = id,
               .owner = {.participant = participant, .is_quote = true}},
              quote.qty);
+        changed = true;
       }
     }
+    if (changed) JournalQuote(participant, entry.instrument, side);
   }
   return PackStatus(bid.status, ask.status);
 }
@@ -299,11 +324,30 @@ void Matching::RestoreFuture() {
   }
 }
 
-OrderId& Matching::QuoteOf(ParticipantId participant, InstrumentId instrument,
-                           Side side) {
-  SL_DCHECK(participant < participant_count_ && instrument >= 1 &&
-            instrument <= option_count_);
-  return quotes_[participant * option_count_ + instrument - 1][IndexOf(side)];
+void Matching::JournalQuote(ParticipantId participant, InstrumentId option,
+                            Side side) {
+  if (!quotes_are_journaled_[participant]) return;
+  QuoteChange change{
+      .participant = participant, .instrument = option, .side = side};
+  if (const Order* const quote = FindQuote(participant, option, side)) {
+    change.order_id = quote->id;
+    change.price = quote->price;
+    change.open_qty = quote->qty;
+  }
+  journal_.push_back(MakeRecord(0, Actor::kExchange, change));
+}
+
+const Order* Matching::FindQuote(ParticipantId participant, InstrumentId option,
+                                 Side side) const {
+  const OrderId id = quotes_[QuoteIndex(participant, option)][IndexOf(side)];
+  return id == 0 ? nullptr : &options_.order(options_.Find(id));
+}
+
+std::size_t Matching::QuoteIndex(ParticipantId participant,
+                                 InstrumentId option) const {
+  SL_DCHECK(participant < participant_count_ && option >= 1 &&
+            option <= option_count_);
+  return participant * option_count_ + option - 1;
 }
 
 }  // namespace strikeline

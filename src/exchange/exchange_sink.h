@@ -6,13 +6,16 @@
 
 #include "base/types.h"
 #include "exchange/exchange_config.h"
+#include "journal/records.h"
 #include "protocol/feed_messages.h"
 
 namespace strikeline {
 
 // What the exchange does to the outside world: the simulator and the live
 // server implement it. Calls come in the order in which the bytes must leave.
-// An implementation must not call the exchange.
+// An implementation may only call const functions of the exchange. When it gets
+// the last packet of a transaction, the book of that channel is as the packet
+// leaves it.
 class ExchangeSink {
  public:
   ExchangeSink() = default;
@@ -29,6 +32,8 @@ class ExchangeSink {
   virtual void Close(ConnectionId connection) = 0;
   virtual void SendPacket(Product channel, FeedStream stream,
                           std::span<const std::byte> packet) = 0;
+  // The records of a request come before its packets.
+  virtual void Journal(const Record& record) = 0;
 };
 
 }  // namespace strikeline

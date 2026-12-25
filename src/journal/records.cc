@@ -84,15 +84,15 @@ constexpr std::array kQuoteChange = {
     SL_FIELD(QuoteChange, price),      SL_FIELD(QuoteChange, open_qty),
     SL_FIELD(QuoteChange, instrument), SL_FIELD(QuoteChange, side),
     SL_FIELD(QuoteChange, zero)};
-constexpr std::array kMatch = {SL_FIELD(Match, trade_id),
-                               SL_FIELD(Match, resting_participant),
-                               SL_FIELD(Match, incoming_participant),
-                               SL_FIELD(Match, price),
-                               SL_FIELD(Match, qty),
-                               SL_FIELD(Match, instrument),
-                               SL_FIELD(Match, incoming_side),
-                               SL_FIELD(Match, resting_is_quote),
-                               SL_FIELD(Match, zero)};
+constexpr std::array kMatch = {SL_FIELD(MatchMade, trade_id),
+                               SL_FIELD(MatchMade, resting_participant),
+                               SL_FIELD(MatchMade, incoming_participant),
+                               SL_FIELD(MatchMade, price),
+                               SL_FIELD(MatchMade, qty),
+                               SL_FIELD(MatchMade, instrument),
+                               SL_FIELD(MatchMade, incoming_side),
+                               SL_FIELD(MatchMade, resting_is_quote),
+                               SL_FIELD(MatchMade, zero)};
 constexpr std::array kProtectionActed = {
     SL_FIELD(ProtectionActed, participant),
     SL_FIELD(ProtectionActed, deleted_quotes)};
@@ -127,7 +127,7 @@ constexpr std::array kLayouts = {
     LayoutOf<TraderOrder>("TraderOrder", kTraderOrder),
     LayoutOf<RequestHandled>("RequestHandled", kRequest),
     LayoutOf<QuoteChange>("QuoteChange", kQuoteChange),
-    LayoutOf<Match>("Match", kMatch),
+    LayoutOf<MatchMade>("MatchMade", kMatch),
     LayoutOf<ProtectionActed>("ProtectionActed", kProtectionActed),
     LayoutOf<ConnectionChange>("ConnectionChange", kConnectionChange),
     LayoutOf<EpochStarted>("EpochStarted", kEpochStarted),

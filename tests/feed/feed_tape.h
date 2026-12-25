@@ -13,6 +13,7 @@
 #include "exchange/exchange.h"
 #include "exchange/exchange_config.h"
 #include "exchange/exchange_sink.h"
+#include "journal/records.h"
 #include "protocol/feed_messages.h"
 
 namespace strikeline {
@@ -50,6 +51,7 @@ class FeedTape final : public ExchangeSink {
   void Close(ConnectionId connection) override;
   void SendPacket(Product channel, FeedStream stream,
                   std::span<const std::byte> packet) override;
+  void Journal(const Record& record) override;
 
  private:
   std::vector<Bytes> Take();

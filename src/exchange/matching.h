@@ -12,6 +12,7 @@
 #include "book/order_book.h"
 #include "exchange/exchange_config.h"
 #include "exchange/feed_publisher.h"
+#include "journal/records.h"
 #include "protocol/order_messages.h"
 
 namespace strikeline {
@@ -48,13 +49,15 @@ struct Trade {
 };
 
 // The two order books and everything that changes them. Every change is also
-// added to the feed of its channel; the caller publishes it.
+// added to the feed of its channel; the caller publishes it. Matches, and
+// changes of quotes of participants that log on, are added to `journal`; the
+// caller fills in the time.
 //
 // Requests must be valid: known instrument, price on a tick, quantity in range.
 class Matching {
  public:
   Matching(const ExchangeConfig& config, FeedPublisher& future_feed,
-           FeedPublisher& options_feed);
+           FeedPublisher& options_feed, std::vector<Record>& journal);
 
   // Empties the books and starts the order and trade IDs of a new epoch.
   void Restart(std::uint16_t epoch);
@@ -92,6 +95,9 @@ class Matching {
 
   [[nodiscard]] std::span<const Trade> trades() const { return trades_; }
   [[nodiscard]] OrderId next_order_id() const { return next_order_id_; }
+  // The resting quote of a participant, or null.
+  [[nodiscard]] const Order* FindQuote(ParticipantId participant,
+                                       InstrumentId option, Side side) const;
   [[nodiscard]] const OrderBook& book(Product product) const {
     return product == Product::kFuture ? future_ : options_;
   }
@@ -120,11 +126,17 @@ class Matching {
   bool Match(const Incoming& order, Qty& qty);
   void Rest(const Incoming& order, Qty qty);
   void Delete(OrderBook& book, OrderId id);
+  void JournalQuote(ParticipantId participant, InstrumentId option, Side side);
   void EnterFuture(Side side, Price price);
   void RestoreFuture();
 
-  [[nodiscard]] OrderId& QuoteOf(ParticipantId participant,
-                                 InstrumentId instrument, Side side);
+  // Position in quotes_.
+  [[nodiscard]] std::size_t QuoteIndex(ParticipantId participant,
+                                       InstrumentId option) const;
+  [[nodiscard]] OrderId& QuoteOf(ParticipantId participant, InstrumentId option,
+                                 Side side) {
+    return quotes_[QuoteIndex(participant, option)][IndexOf(side)];
+  }
   [[nodiscard]] bool KeepsPriority(OrderId old_quote, Price price,
                                    Qty qty) const;
   [[nodiscard]] OrderBook& BookOf(InstrumentId instrument) {
@@ -144,6 +156,8 @@ class Matching {
   std::size_t participant_count_;
   FeedPublisher& future_feed_;
   FeedPublisher& options_feed_;
+  std::vector<Record>& journal_;
+  std::array<bool, kMaxParticipants> quotes_are_journaled_{};
   OrderBook future_;
   OrderBook options_;
   std::array<std::vector<Owner>, 2> owners_;  // by slot of each book

@@ -803,5 +803,76 @@ TEST(Exchange, WorkedExample) {
   EXPECT_EQ(market.Book(kOptions).back(), "6 ask 13950x10 #47");
 }
 
+// The records of each step, in the order of a journal.
+TEST(Exchange, JournalsWhatRequestsCause) {
+  TestMarket market;
+  market.MoveFuture(1'025);
+  EXPECT_THAT(market.TakeRecords(),
+              ElementsAre("EpochStarted epoch=1", "PacketSent seq=1"));
+  const ConnectionId anna = market.LogOn(kAnna);
+  EXPECT_THAT(market.TakeRecords(),
+              ElementsAre("ConnectionChange participant=1 is_open=1"));
+  market.SendQuotes(anna, {Quote(1, 100, 5, 120, 5), Quote(2, 50, 5, 70, 5)});
+  EXPECT_THAT(
+      market.TakeRecords(),
+      ElementsAre("RequestHandled participant=1 seq=2 window_used=0 "
+                  "message_type=3 reject_reason=0",
+                  "QuoteChange order_id=3 participant=1 price=100 open_qty=5 "
+                  "instrument=1 side=0",
+                  "QuoteChange order_id=4 participant=1 price=120 open_qty=5 "
+                  "instrument=1 side=1",
+                  "QuoteChange order_id=5 participant=1 price=50 open_qty=5 "
+                  "instrument=2 side=0",
+                  "QuoteChange order_id=6 participant=1 price=70 open_qty=5 "
+                  "instrument=2 side=1"));
+
+  // One side stays as it is, one shrinks, one crosses, one is deleted.
+  market.EnterQuotes(kQuoter, {AskOnly(2, 80, 1)});
+  market.SendQuotes(anna, {Quote(1, 100, 5, 120, 2), Quote(2, 80, 5, 90, 0)});
+  EXPECT_THAT(
+      market.TakeRecords(),
+      ElementsAre("RequestHandled participant=1 seq=3 window_used=0 "
+                  "message_type=3 reject_reason=0",
+                  "QuoteChange order_id=4 participant=1 price=120 open_qty=2 "
+                  "instrument=1 side=1",
+                  "QuoteChange order_id=0 participant=1 price=0 open_qty=0 "
+                  "instrument=2 side=0",
+                  "QuoteChange order_id=0 participant=1 price=0 open_qty=0 "
+                  "instrument=2 side=1"));
+
+  market.Send(anna, SetProtection{.window_ns = 1'000, .volume_limit = 2});
+  market.TakeRecords();
+  market.EnterOrder(kSniper, Sell(0, 1, 100, 3, kIoc));
+  EXPECT_THAT(
+      market.TakeRecords(),
+      ElementsAre(
+          "RequestHandled participant=5 seq=0 window_used=1 "
+          "message_type=5 reject_reason=0",
+          "MatchMade trade_id=1 resting_participant=1 incoming_participant=5 "
+          "price=100 qty=3 instrument=1 incoming_side=1 resting_is_quote=1",
+          "QuoteChange order_id=3 participant=1 price=100 open_qty=2 "
+          "instrument=1 side=0",
+          "ProtectionActed participant=1 deleted_quotes=2"));
+
+  market.EnterOrder(kSniper, Sell(0, 1, 100, 3, kIoc));
+  market.TakeRecords();
+  market.EnterOrder(kSniper, Sell(0, 1, 100, 3, kIoc));
+  EXPECT_THAT(market.TakeRecords(),
+              ElementsAre("RequestHandled participant=5 seq=0 window_used=2 "
+                          "message_type=5 reject_reason=3"));
+
+  market.Send(anna, Heartbeat{.header = {}});
+  market.TakeRecords();
+  market.Disconnect(anna);
+  EXPECT_THAT(market.TakeRecords(),
+              ElementsAre("ConnectionChange participant=1 is_open=0"));
+  market.LogOn(kAnna);
+  market.TakeRecords();
+  market.Restart();
+  EXPECT_THAT(market.TakeRecords(),
+              ElementsAre("ConnectionChange participant=1 is_open=0",
+                          "EpochStarted epoch=2"));
+}
+
 }  // namespace
 }  // namespace strikeline

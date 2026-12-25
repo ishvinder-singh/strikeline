@@ -99,8 +99,11 @@ void FeedChecker::OnIncremental(const PacketHeader& header,
   EXPECT_EQ(header.seq, ++seq_);
   EXPECT_GT(header.msg_count, 0);
   if (!std::exchange(transaction_open_, true)) transactions_.emplace_back();
-  ForEachMessage(packet,
-                 [this](const auto& message) { Apply(book_, message); });
+  ForEachMessage(packet, [this]<class Message>(const Message& message) {
+    Apply(book_, message);
+    if constexpr (std::is_same_v<Message, OrderExecute>)
+      executed_qty_ += message.qty;
+  });
   const std::vector<std::string> lines = DescribePacket(packet);
   transactions_.back().insert(transactions_.back().end(), lines.begin(),
                               lines.end());

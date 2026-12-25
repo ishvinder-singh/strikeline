@@ -13,6 +13,7 @@
 #include "book/order_book.h"
 #include "exchange/exchange_config.h"
 #include "gtest/gtest.h"
+#include "journal/records.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/stream_decoder.h"
@@ -38,7 +39,8 @@ ExchangeConfig SmallExchange() {
 }
 
 TestMarket::TestMarket(const ExchangeConfig& config)
-    : future_feed_(Product::kFuture, config.option_count),
+    : config_(config),
+      future_feed_(Product::kFuture, config.option_count),
       options_feed_(Product::kOptions, config.option_count),
       exchange_(config, now_) {}
 
@@ -55,10 +57,17 @@ void TestMarket::AdvanceTo(TimeNs time) {
       }
     }
     const TimeNs next = std::min(time, now_ + kSecond);
-    while (exchange_.NextTimer() <= next) {
-      now_ = std::max(now_, exchange_.NextTimer());
-      exchange_.OnTimer(now_, *this);
-      CheckFeed();
+    for (;;) {
+      const TimeNs release = exchange_.NextRelease();
+      const TimeNs timer = exchange_.NextTimer();
+      if (std::min(release, timer) > next) break;
+      now_ = std::max(now_, std::min(release, timer));
+      if (release <= timer) {
+        exchange_.ReleaseDeferred(now_, *this);
+      } else {
+        exchange_.OnTimer(now_, *this);
+      }
+      Check();
     }
     now_ = next;
   }
@@ -84,7 +93,7 @@ ConnectionId TestMarket::LogOn(ParticipantId participant,
 void TestMarket::Disconnect(ConnectionId client) {
   Clients(client).open = false;
   exchange_.OnDisconnected(now_, client, *this);
-  CheckFeed();
+  Check();
 }
 
 void TestMarket::SendQuotes(ConnectionId client,
@@ -110,7 +119,7 @@ void TestMarket::SendBytes(ConnectionId client,
   }));
   Clients(client).last_sent = now_;
   exchange_.OnBytes(now_, client, bytes, *this);
-  CheckFeed();
+  Check();
 }
 
 std::vector<std::string> TestMarket::Take(ConnectionId client) {
@@ -130,29 +139,30 @@ void TestMarket::SetCapacity(ConnectionId client, std::size_t bytes) {
 
 void TestMarket::MoveFuture(std::int32_t value) {
   exchange_.OnFutureMove(now_, Price(value), *this);
-  CheckFeed();
+  Check();
 }
 
 void TestMarket::EnterOrder(ParticipantId participant, const NewOrder& order) {
   exchange_.OnOrder(now_, participant, order, *this);
-  CheckFeed();
+  Check();
 }
 
 void TestMarket::EnterQuotes(ParticipantId participant,
                              const std::vector<QuoteEntry>& entries) {
   exchange_.OnQuotes(now_, participant, entries, *this);
-  CheckFeed();
+  Check();
 }
 
 void TestMarket::Restart() {
   exchange_.Restart(now_, *this);
   future_feed_.OnRestart();
   options_feed_.OnRestart();
+  journal_.ExpectQuotes(exchange_, config_);
 }
 
 void TestMarket::SendSnapshot(Product channel) {
   exchange_.SendSnapshot(now_, channel, *this);
-  CheckFeed();
+  Check();
 }
 
 std::vector<std::string> TestMarket::Book(Product product) const {
@@ -211,11 +221,17 @@ void TestMarket::SendPacket(Product channel, FeedStream stream,
   }
 }
 
-void TestMarket::CheckFeed() {
+void TestMarket::Journal(const Record& record) {
+  journal_.OnRecord(now_, record);
+}
+
+void TestMarket::Check() {
   for (const Product channel : {Product::kFuture, Product::kOptions}) {
     feed(channel).ExpectAtRest();
     EXPECT_EQ(feed(channel).book().Digest(), exchange_.book(channel).Digest());
+    EXPECT_EQ(feed(channel).executed_qty(), journal_.matched_qty(channel));
   }
+  journal_.ExpectQuotes(exchange_, config_);
 }
 
 QuoteEntry Quote(InstrumentId instrument, std::int32_t bid, Qty bid_qty,

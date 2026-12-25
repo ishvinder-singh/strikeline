@@ -33,6 +33,8 @@ class FeedChecker {
   std::vector<std::vector<std::string>> TakeTransactions();
   std::vector<PacketHeader> TakeHeaders();
   [[nodiscard]] std::uint64_t snapshots() const { return snapshots_; }
+  // The sum of all executions.
+  [[nodiscard]] std::int64_t executed_qty() const { return executed_qty_; }
 
  private:
   void OnIncremental(const PacketHeader& header,
@@ -48,6 +50,7 @@ class FeedChecker {
   std::uint64_t snapshot_seq_ = 0;
   std::uint64_t cycle_ = 0;
   std::uint64_t snapshots_ = 0;
+  std::int64_t executed_qty_ = 0;
   bool transaction_open_ = false;
   bool cycle_open_ = false;
   std::vector<std::byte> line_a_;  // what line B has not repeated yet

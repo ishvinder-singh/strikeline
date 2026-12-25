@@ -58,14 +58,14 @@ std::vector<Record> OneOfEach() {
                              .instrument = 2,
                              .side = Side::kAsk}),
       MakeRecord(5, kExchange,
-                 Match{.trade_id = 11,
-                       .resting_participant = 1,
-                       .incoming_participant = 2,
-                       .price = Price(10'240),
-                       .qty = 3,
-                       .instrument = 4,
-                       .incoming_side = Side::kAsk,
-                       .resting_is_quote = 1}),
+                 MatchMade{.trade_id = 11,
+                           .resting_participant = 1,
+                           .incoming_participant = 2,
+                           .price = Price(10'240),
+                           .qty = 3,
+                           .instrument = 4,
+                           .incoming_side = Side::kAsk,
+                           .resting_is_quote = 1}),
       MakeRecord(6, kExchange,
                  ProtectionActed{.participant = 1, .deleted_quotes = 396}),
       MakeRecord(7, kExchange,
@@ -122,7 +122,7 @@ TEST(Journal, ReadsWhatItWrote) {
   EXPECT_EQ(Describe((*reader)[3]),
             "3 exchange #1 RequestHandled participant=1 seq=4000000000 "
             "window_used=25 message_type=3 reject_reason=9");
-  EXPECT_EQ(BodyOf<Match>((*reader)[5]).trade_id, 11u);
+  EXPECT_EQ(BodyOf<MatchMade>((*reader)[5]).trade_id, 11u);
 }
 
 TEST(Journal, ReadsAFileThatEndsWithinARecord) {

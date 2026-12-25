@@ -9,6 +9,7 @@
 #include "base/types.h"
 #include "exchange/exchange_config.h"
 #include "gtest/gtest.h"
+#include "journal/records.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
@@ -78,6 +79,8 @@ void FeedTape::SendPacket(Product channel, FeedStream stream,
     digests_[{header.epoch, header.seq}] = digest();
   }
 }
+
+void FeedTape::Journal(const Record& /*record*/) {}
 
 std::vector<Bytes> FeedTape::Take() { return std::exchange(packets_, {}); }
 

@@ -17,6 +17,7 @@
 #include "exchange/matching.h"
 #include "exchange/output_queue.h"
 #include "exchange/sliding_window.h"
+#include "journal/records.h"
 #include "protocol/order_messages.h"
 #include "protocol/stream_decoder.h"
 
@@ -54,8 +55,14 @@ class Exchange {
   // The future's new value, in the middle between two ticks.
   void OnFutureMove(TimeNs now, Price value, ExchangeSink& sink);
 
-  // Does one piece of work that is due, so that the caller can account for
-  // each. Call it again while NextTimer() <= now.
+  // Enters the first deferred order. NextRelease() <= now must hold. Apart from
+  // OnTimer, because in the simulator an order takes the exchange time.
+  void ReleaseDeferred(TimeNs now, ExchangeSink& sink);
+  [[nodiscard]] TimeNs NextRelease() const {
+    return deferred_.empty() ? kNever : deferred_.front().release;
+  }
+  // Does one piece of the other work that is due. Call it again while
+  // NextTimer() <= now.
   void OnTimer(TimeNs now, ExchangeSink& sink);
   [[nodiscard]] TimeNs NextTimer() const;
   void SendSnapshot(TimeNs now, Product channel, ExchangeSink& sink);
@@ -66,6 +73,16 @@ class Exchange {
 
   [[nodiscard]] const OrderBook& book(Product product) const {
     return matching_.book(product);
+  }
+  // The resting quote of a participant, or null.
+  [[nodiscard]] const Order* FindQuote(ParticipantId participant,
+                                       InstrumentId option, Side side) const {
+    return matching_.FindQuote(participant, option, side);
+  }
+  // The number of the last incremental packet.
+  [[nodiscard]] std::uint64_t last_packet(Product channel) const {
+    return channel == Product::kFuture ? future_feed_.seq()
+                                       : options_feed_.seq();
   }
 
  private:
@@ -119,6 +136,9 @@ class Exchange {
                  std::span<const std::byte> message, ExchangeSink& sink);
   void LogOn(TimeNs now, ConnectionId connection,
              std::span<const std::byte> message, ExchangeSink& sink);
+  // Notes for the journal which request is running.
+  void SetRequest(TimeNs now, ParticipantId participant,
+                  const MessageHeader& header);
   void OnRequest(TimeNs now, ParticipantId participant,
                  std::span<const std::byte> message);
   void OnMassQuote(TimeNs now, ParticipantId participant,
@@ -133,7 +153,6 @@ class Exchange {
       ParticipantId participant, const NewOrder& order) const;
   void EnterOrder(TimeNs now, ParticipantId participant,
                   std::uint32_t request_seq, const NewOrder& order);
-  void ReleaseDeferredOrder(TimeNs now, ExchangeSink& sink);
 
   // Responses
   void ReportTrades(TimeNs now);
@@ -153,7 +172,8 @@ class Exchange {
   // connections that are too slow.
   void Finish(TimeNs now, ExchangeSink& sink);
   void Flush(ConnectionId connection, ExchangeSink& sink);
-  void PublishFeeds(TimeNs now, ExchangeSink& sink);
+  // Hands over the collected journal records and feed messages.
+  void Publish(TimeNs now, ExchangeSink& sink);
   void Close(TimeNs now, ConnectionId connection, ExchangeSink& sink);
   void RejectAndClose(TimeNs now, ConnectionId connection,
                       std::uint32_t request_seq, RejectReason reason,
@@ -163,6 +183,9 @@ class Exchange {
 
   ExchangeConfig config_;
   std::uint16_t epoch_ = 1;
+  // For the journal: the running request, and what it has caused so far.
+  std::optional<RequestHandled> request_;
+  std::vector<Record> records_;
   FeedPublisher future_feed_;
   FeedPublisher options_feed_;
   Matching matching_;
