@@ -423,7 +423,7 @@ TEST(Maker, RepeatsItsSettingsAfterARejection) {
   pit.Start();
   pit.Advance(200 * kMillisecond);
   EXPECT_EQ(pit.CountSent(MessageType::kSetProtection), 2);
-  EXPECT_EQ(pit.maker().state(), MakerState::kQuoting);
+  ASSERT_EQ(pit.maker().state(), MakerState::kQuoting);
 
   pit.RejectNext(MessageType::kReactivateQuotes, 1);
   pit.Trade(1, Side::kBid, 10);

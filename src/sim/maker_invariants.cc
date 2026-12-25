@@ -43,13 +43,13 @@ MakerInvariants::MakerInvariants(const SimConfig& config)
       has_messages_to_spare_(
           static_cast<std::size_t>(config.world.throttle_limit) >=
           2 * ((option_count_ + max_entries_ - 1) / max_entries_)),
-      limit_window_(config.world.throttle_window),
-      positions_(option_count_ + 1),
-      known_positions_(option_count_ + 1),
       has_allowance_(config.maker.jitter_allowance > 0 ||
                      config.delay_jitter == 0),
+      limit_window_(config.world.throttle_window),
       // Hardly any random delay is 20 times as long as their mean.
-      largest_delay_(config.delay_tcp + 20 * config.delay_jitter) {}
+      largest_delay_(config.delay_tcp + 20 * config.delay_jitter),
+      positions_(option_count_ + 1),
+      known_positions_(option_count_ + 1) {}
 
 void MakerInvariants::OnRecord(const Record& record) {
   switch (record.type) {

@@ -1,5 +1,3 @@
-#include "sim/maker_invariants.h"
-
 #include <gtest/gtest.h>
 
 #include <cstddef>

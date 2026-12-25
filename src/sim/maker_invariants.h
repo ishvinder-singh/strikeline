@@ -87,7 +87,9 @@ class MakerInvariants {
   std::size_t max_entries_;
   std::int64_t max_position_;
   bool has_messages_to_spare_;  // enough to replace all quotes twice
+  bool has_allowance_;          // for delays that vary
   TimeNs limit_window_;
+  TimeNs largest_delay_;
 
   std::optional<Violation> violation_;
   bool must_check_ = false;
@@ -95,19 +97,17 @@ class MakerInvariants {
   // At the exchange
   std::vector<std::int64_t> positions_;  // from the records of its matches
   std::vector<LoggedFill> fills_;        // from the messages about them
-  bool all_deleted_ = false;             // and no mass quote since
   TimeNs protected_until_ = 0;           // see HasRecovered
+  bool all_deleted_ = false;             // and no mass quote since
   std::uint32_t next_request_ = 1;
-  StreamDecoder decoder_{Sender::kExchange};
   std::uint32_t last_response_ = 0;  // its number
+  StreamDecoder decoder_{Sender::kExchange};
 
   // What the market maker should know: the first of these fills
   std::size_t delivered_ = 0;
   std::vector<std::int64_t> known_positions_;
   std::uint32_t last_received_ = 0;  // the number of the last response
 
-  bool has_allowance_;  // for delays that vary
-  TimeNs largest_delay_;
   TimeNs stalled_until_ = 0;  // and as long as this may cause rejections
   TimeNs harmed_until_ = 0;
   TimeNs recovered_at_ = 0;  // when it last quoted as it should

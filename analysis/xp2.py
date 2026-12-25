@@ -120,7 +120,7 @@ def draw(runs, seeds):
         axis.set_title(f"{move_rate} moves per second, waits {grace:,} µs", fontsize=9)
     axes[0][0].legend(frameon=False)
     figure.supxlabel("length of the gap, µs", fontsize=9, color="#666666")
-    figure.supylabel("cost per gap, price units", fontsize=9, color="#666666")
+    figure.supylabel("cost per lost packet, price units", fontsize=9, color="#666666")
     figure.savefig(RESULTS / "xp2.png", dpi=120)
 
 
@@ -161,7 +161,7 @@ def main():
     for move_rate in MOVE_RATES:
         text += ["", f"**{move_rate} moves per second:**", ""]
         text += describe(runs, move_rate, seeds)
-    text += ["", "Where the costs come from, per gap:", "", *explain(runs, seeds)]
+    text += ["", "Where the costs come from, per lost packet:", "", *explain(runs, seeds)]
     (RESULTS / "xp2.md").write_text("\n".join(text) + "\n")
     draw(runs, seeds)
 
