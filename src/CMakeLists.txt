@@ -1,3 +1,10 @@
-add_library(sl_base STATIC base/check.cc base/config.cc base/histogram.cc base/math_functions.cc base/random.cc)
-target_include_directories(sl_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(sl_base PUBLIC sl_flags)
+# sl_library(NAME SOURCES... LINKS LIBRARIES...) adds one library of src/ as sl_NAME.
+function(sl_library name)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LINKS")
+  add_library(sl_${name} STATIC ${arg_SOURCES})
+  target_include_directories(sl_${name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(sl_${name} PUBLIC sl_flags ${arg_LINKS})
+endfunction()
+
+sl_library(base SOURCES
+  base/check.cc base/config.cc base/histogram.cc base/math_functions.cc base/random.cc)

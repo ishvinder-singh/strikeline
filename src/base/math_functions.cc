@@ -21,10 +21,10 @@ constexpr int kMantissaBits = 52;
 constexpr int kExponentBias = 1023;
 
 // Evaluates c[0] + c[1] x + c[2] x^2 + ...
-template <std::size_t N>
-double Polynomial(double x, const std::array<double, N>& c) {
-  double sum = c[N - 1];
-  for (std::size_t i = N - 1; i > 0; --i) sum = sum * x + c[i - 1];
+template <std::size_t kTerms>
+double Polynomial(double x, const std::array<double, kTerms>& c) {
+  double sum = c[kTerms - 1];
+  for (std::size_t i = kTerms - 1; i > 0; --i) sum = sum * x + c[i - 1];
   return sum;
 }
 

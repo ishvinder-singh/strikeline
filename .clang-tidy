@@ -1,3 +1,7 @@
+# Switched off for a reason that is not plain:
+#   EnumCastOutOfRange: a message from outside may hold any value in an enum.
+#   redundant-member-init: GCC and Clang warn about designated initializers that leave out a member without one.
+#   avoid-return-with-void-value: "return reject(reason);" answers and leaves in one statement.
 Checks: >
   -*,
   bugprone-*,
@@ -5,6 +9,7 @@ Checks: >
   -bugprone-random-generator-seed,
   cert-err58-cpp,
   clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
   concurrency-*,
   cppcoreguidelines-init-variables,
   cppcoreguidelines-narrowing-conversions,
@@ -28,12 +33,14 @@ Checks: >
   portability-*,
   -portability-avoid-pragma-once,
   readability-*,
+  -readability-avoid-return-with-void-value,
   -readability-identifier-length,
   -readability-magic-numbers,
   -readability-non-const-parameter,
   -readability-function-cognitive-complexity,
   -readability-implicit-bool-conversion,
   -readability-math-missing-parentheses,
+  -readability-redundant-member-init,
   -readability-uppercase-literal-suffix
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/(src|tests)/'
@@ -45,6 +52,8 @@ CheckOptions:
   - { key: readability-identifier-naming.EnumCase,                 value: CamelCase }
   - { key: readability-identifier-naming.TypeAliasCase,            value: CamelCase }
   - { key: readability-identifier-naming.TemplateParameterCase,    value: CamelCase }
+  - { key: readability-identifier-naming.ValueTemplateParameterCase, value: CamelCase }
+  - { key: readability-identifier-naming.ValueTemplateParameterPrefix, value: k }
   - { key: readability-identifier-naming.FunctionCase,             value: CamelCase }
   - { key: readability-identifier-naming.MethodCase,               value: CamelCase }
   - { key: readability-identifier-naming.VariableCase,             value: lower_case }
@@ -65,9 +74,10 @@ CheckOptions:
   - { key: readability-identifier-naming.MacroDefinitionCase,      value: UPPER_CASE }
   - { key: readability-identifier-naming.MacroDefinitionIgnoredRegexp, value: '^STRIKELINE_[A-Z0-9_]+_H_$' }
   - { key: readability-identifier-naming.FunctionIgnoredRegexp,    value: '^(LLVMFuzzerTestOneInput|main)$' }
-  # Google allows STL-compatible names, one-word accessors (count()) and set_ mutators.
-  - { key: readability-identifier-naming.MethodIgnoredRegexp,      value: '^([a-z][a-z0-9]*|set_[a-z0-9_]+|push_back|emplace_back|pop_back|push_front|pop_front|shrink_to_fit|max_size)$' }
+  # Google allows STL-compatible names, accessors named like their variable (order_count()) and set_ mutators.
+  - { key: readability-identifier-naming.MethodIgnoredRegexp,      value: '^[a-z][a-z0-9_]*$' }
   - { key: readability-braces-around-statements.ShortStatementLines, value: 2 }
   - { key: readability-simplify-boolean-expr.SimplifyDeMorgan, value: false }
   - { key: modernize-use-std-numbers.DiffThreshold, value: 1e-15 }
+  - { key: cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted, value: true }
   - { key: misc-include-cleaner.IgnoreHeaders, value: 'gtest/.*;gmock/.*' }
