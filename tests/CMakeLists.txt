@@ -33,10 +33,8 @@ sl_test(journal_test LINKS sl_journal SOURCES journal/journal_test.cc)
 
 # What several test programs share.
 add_library(sl_test_tools STATIC
-  exchange/feed_checker.cc exchange/journal_checker.cc exchange/message_dump.cc exchange/test_market.cc protocol/describe.cc
-  reference/reference_exchange.cc)
-target_include_directories(sl_test_tools PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(sl_test_tools PUBLIC sl_exchange GTest::gtest)
+  exchange/feed_checker.cc exchange/journal_checker.cc exchange/message_dump.cc exchange/test_market.cc)
+target_link_libraries(sl_test_tools PUBLIC sl_reference GTest::gtest)
 
 sl_test(exchange_test LINKS sl_test_tools SOURCES
   exchange/exchange_test.cc exchange/exchange_vs_reference_test.cc exchange/feed_test.cc exchange/session_test.cc)
@@ -46,13 +44,23 @@ sl_test(feed_test LINKS sl_test_tools sl_feed SOURCES
 sl_test(world_test LINKS sl_world SOURCES
   world/world_config_test.cc world/world_runner.cc world/world_test.cc)
 
+sl_test(sim_test LINKS sl_test_tools sl_sim SOURCES
+  sim/faults_test.cc sim/invariants_test.cc sim/network_test.cc sim/quoting_client.cc sim/simulator_test.cc)
+
 if(NOT EMSCRIPTEN)
   find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
   add_test(NAME script.layering COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_layering.py)
   add_test(NAME script.python_decoder COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/decode_protocol.py
     --record $<TARGET_FILE:exchange_test>)
+  add_test(NAME script.python_decoder_of_a_simulation COMMAND Python3::Interpreter
+    ${PROJECT_SOURCE_DIR}/scripts/decode_protocol.py --record $<TARGET_FILE:sim_test>)
   add_test(NAME script.python_reads_journal COMMAND Python3::Interpreter
     ${PROJECT_SOURCE_DIR}/scripts/check_journal_reader.py $<TARGET_FILE:journal_test>)
+  set(scenario ${PROJECT_SOURCE_DIR}/scenarios/base.ini)
+  add_test(NAME sl_sim.runs_a_scenario COMMAND sl_sim_app ${scenario} --set world.duration=2s --set sim.profile=hostile
+    --seeds 1-3)
+  add_test(NAME sl_sim.names_a_wrong_key COMMAND sl_sim_app ${scenario} --set world.speed=1)
+  set_tests_properties(sl_sim.names_a_wrong_key PROPERTIES PASS_REGULAR_EXPRESSION "unknown key 'speed'")
   # Sanitizers add calls of their own, so the symbols of such a build say nothing.
   if(NOT SL_SANITIZE)
     add_test(NAME script.symbols COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_symbols.py

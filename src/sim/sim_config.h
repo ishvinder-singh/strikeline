@@ -1,0 +1,33 @@
+#ifndef STRIKELINE_SIM_SIM_CONFIG_H_
+#define STRIKELINE_SIM_SIM_CONFIG_H_
+
+#include <string>
+
+#include "base/config.h"
+#include "base/time.h"
+#include "world/world_config.h"
+
+namespace strikeline {
+
+// A configuration file for a simulation: the world and the section [sim].
+struct SimConfig {
+  WorldConfig world;
+
+  // The least time from sending to arrival. Each message takes longer by a
+  // random time with the mean `delay_jitter`.
+  TimeNs delay_line_a = 10 * kMicrosecond;  // snapshots too
+  TimeNs delay_line_b = 12 * kMicrosecond;
+  TimeNs delay_tcp = 10 * kMicrosecond;
+  TimeNs delay_jitter = kMicrosecond;
+
+  std::string profile = "calm";
+  std::string faults_file;  // replaces the profile
+  std::string journal;      // where to write it
+};
+
+// `sim` must outlive `config`.
+void AddSimKeys(Config& config, SimConfig& sim);
+
+}  // namespace strikeline
+
+#endif  // STRIKELINE_SIM_SIM_CONFIG_H_

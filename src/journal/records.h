@@ -7,6 +7,7 @@
 #include <cstring>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include "base/time.h"
@@ -205,6 +206,9 @@ struct Audit {
   std::uint8_t zero = 0;
   std::uint16_t zero2 = 0;
 };
+
+// Like "Match".
+std::string_view NameOf(RecordType type);
 
 // Like "1500000 kExchange #3 Match trade_id=1 ...".
 std::string Describe(const Record& record);

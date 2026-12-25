@@ -1,7 +1,7 @@
 """Decodes recorded messages with the layouts in docs/protocol.md, and compares the result with the C++ decoder.
 
   decode_protocol.py DIRECTORY         reads messages.bin and messages.txt from there
-  decode_protocol.py --record PROGRAM  first lets PROGRAM, the exchange tests, write them; random tests run one seed
+  decode_protocol.py --record PROGRAM  first lets PROGRAM, a test program, write them; random tests run one seed
 
 This program takes every offset, type and size from the tables of the document, so a difference means that the document
 or the C++ code is wrong.

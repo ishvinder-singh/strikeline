@@ -189,7 +189,18 @@ std::string Quote(std::string_view text) {
   return '"' + std::string(text) + '"';
 }
 
+// Null for an unknown type.
+const Layout* FindLayout(RecordType type) {
+  const auto* const layout = std::ranges::find(kLayouts, type, &Layout::type);
+  return layout == kLayouts.end() ? nullptr : &*layout;
+}
+
 }  // namespace
+
+std::string_view NameOf(RecordType type) {
+  const Layout* const layout = FindLayout(type);
+  return layout == nullptr ? "unknown" : layout->name;
+}
 
 std::string Describe(const Record& record) {
   const auto actor = static_cast<std::size_t>(record.actor);
@@ -198,9 +209,8 @@ std::string Describe(const Record& record) {
               ? std::string(kActorNames[actor - 1])
               : "actor " + std::to_string(actor);
   text += " #" + std::to_string(record.number) + " ";
-  const auto* const layout =
-      std::ranges::find(kLayouts, record.type, &Layout::type);
-  if (layout == kLayouts.end()) {
+  const Layout* const layout = FindLayout(record.type);
+  if (layout == nullptr) {
     return text + "type " +
            std::to_string(static_cast<std::uint16_t>(record.type));
   }

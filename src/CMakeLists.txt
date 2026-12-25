@@ -19,3 +19,5 @@ sl_library(pricing LINKS sl_base SOURCES
   pricing/black76.cc pricing/contracts.cc pricing/svi.cc pricing/vol_surface.cc)
 sl_library(world LINKS sl_base sl_protocol sl_book sl_exchange sl_pricing sl_journal SOURCES
   world/script.cc world/world.cc world/world_config.cc)
+sl_library(sim LINKS sl_base sl_protocol sl_book sl_exchange sl_feed sl_pricing sl_journal sl_world SOURCES
+  sim/faults.cc sim/feed_listener.cc sim/invariants.cc sim/network.cc sim/sim_config.cc sim/simulator.cc)

@@ -91,7 +91,7 @@ def main():
     SOURCE.mkdir(parents=True)
     for part in ("CMakeLists.txt", "CMakePresets.json"):
         shutil.copy2(ROOT / part, SOURCE)
-    for part in ("cmake", "docs", "fuzz", "scripts", "src", "tests"):
+    for part in ("apps", "cmake", "docs", "fuzz", "scripts", "src", "tests"):
         # New timestamps: the build must not keep objects with the bug of an earlier run.
         shutil.copytree(ROOT / part, SOURCE / part, copy_function=shutil.copyfile)
     # A bug may cause a warning, such as an unused parameter, but it must compile.

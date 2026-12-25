@@ -229,11 +229,14 @@ bool ReferenceExchange::OnOrder(TimeNs now, ParticipantId participant,
 }
 
 void ReferenceExchange::ReleaseDeferred(TimeNs now) {
-  while (!waiting_.empty() && waiting_.front().release <= now) {
-    const Waiting next = waiting_.front();
-    waiting_.erase(waiting_.begin());
-    EnterOrder(next.release, next.participant, next.seq, next.order);
-  }
+  while (!waiting_.empty() && waiting_.front().release <= now)
+    ReleaseFirst(waiting_.front().release);
+}
+
+void ReferenceExchange::ReleaseFirst(TimeNs now) {
+  const Waiting next = waiting_.at(0);
+  waiting_.erase(waiting_.begin());
+  EnterOrder(now, next.participant, next.seq, next.order);
 }
 
 void ReferenceExchange::EnterOrder(TimeNs now, ParticipantId participant,
@@ -523,9 +526,12 @@ bool ReferenceExchange::Crosses(InstrumentId instrument, Side side,
 
 bool ReferenceExchange::HasRoom(InstrumentId instrument, Side side,
                                 std::int32_t price) const {
-  const Product product =
-      instrument == kFutureId ? Product::kFuture : Product::kOptions;
-  if (Book(product).size() >= config_.max_resting_orders) return false;
+  const auto resting =
+      std::ranges::count_if(orders_, [instrument](const Resting& order) {
+        return (order.instrument == kFutureId) == (instrument == kFutureId);
+      });
+  if (static_cast<std::size_t>(resting) >= config_.max_resting_orders)
+    return false;
   std::set<std::int32_t> prices = {price};
   for (const Resting& order : orders_) {
     if (order.instrument == instrument && order.side == side)

@@ -13,6 +13,12 @@ number of messages, and how fast a C++ system can do it.
 - The exchange: matching, mass quotes, message limits, protection for market makers, the data feed and order entry.
   [docs/protocol.md](docs/protocol.md) describes its messages. A second, simpler exchange checks it: both get the same
   random requests, and their answers, feeds and books must agree after each one.
+- The feed handler. It rebuilds the order books from two lossy lines and regular snapshots, and never asks for a packet
+  again.
+- The market: a future that moves, options priced from a hidden volatility surface, and traders with and without fast
+  data.
+- The simulator. It runs exchange, market, network and feed handler in simulated time. A seed fixes everything, so any
+  run can be repeated bit for bit.
 
 ## Build and test
 
@@ -22,7 +28,29 @@ CMake 3.28, Ninja, Python 3.10 and a C++20 compiler:
 cmake --preset release && cmake --build --preset release && ctest --preset release
 ```
 
-On Linux with the same tools as continuous integration:
+## Simulate
+
+```
+build/release/apps/sl_sim scenarios/base.ini --set sim.profile=hostile --set world.duration=20s --seeds 1-100 --shrink
+```
+
+This runs 100 markets of 20 s. In each one up to ten things go wrong: packets are lost, repeated or late, a line goes
+dead, or the exchange restarts. During each run the simulator checks four rules:
+
+- After each transaction, a feed handler that calls itself in sync has the same order book as the exchange.
+- The exchange has the same book as the second, simpler exchange.
+- The feed shows the volume that was traded.
+- No participant gets more messages accepted than the limit allows.
+
+If a run breaks a rule, `--shrink` leaves out faults for as long as the rule still breaks, and prints those that are
+needed. As a trial, I made the feed handler treat a later packet as the next one. Two of eight runs failed, and one of
+them shrank from ten faults to a single packet that was 501 ns late.
+
+`--set sim.journal=FILE` writes everything that happened to a file, which `analysis/journal.py` reads.
+
+## Linux
+
+With the same tools as continuous integration:
 
 ```
 docker build -t strikeline-dev .

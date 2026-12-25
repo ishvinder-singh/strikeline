@@ -16,6 +16,7 @@ RULES = {
     "pricing": ({"base"}, 700),
     "journal": ({"base"}, 700),
     "world": ({"base", "protocol", "book", "exchange", "pricing", "journal"}, 900),
+    "sim": ({"base", "protocol", "book", "exchange", "feed", "pricing", "journal", "world"}, 1500),
 }
 
 

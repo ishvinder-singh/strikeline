@@ -57,7 +57,10 @@ class ReferenceExchange {
 
   // The exchange's own steps
   void MoveFuture(TimeNs now, std::int32_t value);
+  // Everything that is due, each at its own time.
   void ReleaseDeferred(TimeNs now);
+  // The first deferred order, late or not.
+  void ReleaseFirst(TimeNs now);
 
   // Sorted as in a snapshot.
   [[nodiscard]] std::vector<Resting> Book(Product product) const;
