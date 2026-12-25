@@ -54,7 +54,7 @@ sl_test(sim_test LINKS sl_test_tools sl_scenario SOURCES
 target_compile_definitions(sim_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # Replaces operator new, so it is a program of its own.
-sl_test(alloc_test LINKS sl_sim SOURCES sim/alloc_test.cc)
+sl_test(alloc_test LINKS sl_sim SOURCES allocations.cc sim/alloc_test.cc)
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 # In the browser build, CMake would run the target Python3::Interpreter with Node.js.
