@@ -82,6 +82,7 @@ class LoggedHotPath {
       log_.Write(now_, WireKind::kMessageSent, message);
       sink_.Send(message);
     }
+    void SendNow() { sink_.SendNow(); }
     void CloseConnection() {
       log_.Write(now_, WireKind::kConnectionClosed);
       sink_.CloseConnection();

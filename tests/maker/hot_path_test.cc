@@ -132,6 +132,38 @@ TEST(Quoter, WakesWhenBudgetReturns) {
   }
 }
 
+// The worst quotes must not wait for the others that lose money, and those not
+// for quotes that only become better.
+TEST(Quoter, LosingQuotesDoNotWaitForOthers) {
+  SimConfig config = QuietFeed();
+  config.world.throttle_limit = 1'000;
+  Pit pit(config);
+  pit.Start();
+  std::set<std::uint32_t> seen;
+  for (const int move : {50, 100, 150, 200, 250, 300, 400, 1'000}) {
+    pit.Advance(kMillisecond);
+    pit.TakeBatches();
+    const std::size_t before = pit.records().size();
+    pit.MoveFuture(move);
+    const std::vector<int> batches = pit.TakeBatches();
+    for (std::size_t i = before; i < pit.records().size(); ++i) {
+      if (pit.records()[i].type != RecordType::kPolicyRun) continue;
+      const auto run = BodyOf<PolicyRun>(pit.records()[i]);
+      if (run.messages < 3) continue;
+      seen.insert(run.urgent);
+      // Two options per message.
+      if (run.urgent <= 2) {
+        EXPECT_THAT(batches, ElementsAre(1)) << run.urgent;
+      } else if (run.urgent <= 4) {
+        EXPECT_THAT(batches, ElementsAre(1, 1)) << run.urgent;
+      } else {
+        EXPECT_THAT(batches, ElementsAre(1, 2)) << run.urgent;
+      }
+    }
+  }
+  EXPECT_GE(seen.size(), 3u);
+}
+
 TEST(Quoter, WaitsForTheWholeWindowAndNoLonger) {
   Pit pit(QuietFeed());  // five messages in 100 ms, an allowance of 2 ms
   pit.Start();

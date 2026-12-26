@@ -57,6 +57,7 @@ class LiveMaker {
 
   // What the hot path does
   void Send(std::span<const std::byte> message);
+  void SendNow();
   void CloseConnection() { must_close_ = true; }
   bool SendOwnOrders(const OwnOrders& orders) {
     return links_.SendOwnOrders(orders);
@@ -81,7 +82,6 @@ class LiveMaker {
   void ReceiveOrderBytes();
   void ReceiveSurface();
   void KeepConnected(TimeNs now);
-  void SendCollected();
   // The hot path may not be called while it is running. So whatever happens to
   // the connection meanwhile takes effect afterwards.
   void FinishEvent(TimeNs now);
@@ -96,12 +96,10 @@ class LiveMaker {
   TimeNs last_attempt_ = 0;
   ReactionTimer timer_;
   std::array<std::byte, 4'096> buffer_{};
-  // The first message of an event leaves at once, because it replaces the
-  // quotes that lose the most. The others wait here, because one system call
-  // for all of them takes less time than one for each.
+  // Messages wait here until SendNow() or the end of the event, because one
+  // system call for several takes less time than one for each.
   std::array<std::byte, 32 * kMaxMessageBytes> outgoing_{};
   std::size_t outgoing_size_ = 0;
-  bool has_sent_ = false;  // in this event
   LoggedHotPath hot_path_;
   std::optional<VolSurface> surface_;
 };
@@ -147,7 +145,7 @@ void LiveMaker<Receiver>::ReceiveFeed() {
           const TimeNs now = clock_.Now();
           timer_.OnPacket(now);
           hot_path_.OnFeedPacket(now, stream, packet, *this);
-          SendCollected();
+          SendNow();
           if (const auto timing = timer_.Finish())
             journal_.Write(MakeRecord(now, Actor::kHotPath, *timing));
           FinishEvent(now);
@@ -198,34 +196,31 @@ void LiveMaker<Receiver>::KeepConnected(TimeNs now) {
 
 template <class Receiver>
 void LiveMaker<Receiver>::FinishEvent(TimeNs now) {
-  SendCollected();
+  SendNow();
   while (must_close_) {
     must_close_ = false;
     connection_.Close();
     hot_path_.OnDisconnected(now, *this);
-    SendCollected();
+    SendNow();
   }
-  has_sent_ = false;
 }
 
 template <class Receiver>
 void LiveMaker<Receiver>::Send(std::span<const std::byte> message) {
   if (must_close_) return;
-  if (message.size() > outgoing_.size() - outgoing_size_) SendCollected();
+  if (message.size() > outgoing_.size() - outgoing_size_) SendNow();
   std::memcpy(outgoing_.data() + outgoing_size_, message.data(),
               message.size());
   outgoing_size_ += message.size();
   timer_.OnMessage(Load<MessageHeader>(message).seq);
-  if (!has_sent_) SendCollected();
 }
 
 template <class Receiver>
-void LiveMaker<Receiver>::SendCollected() {
+void LiveMaker<Receiver>::SendNow() {
   if (outgoing_size_ == 0) return;
   const auto bytes =
       std::span<const std::byte>(outgoing_).first(outgoing_size_);
   outgoing_size_ = 0;
-  has_sent_ = true;
   // Without the rest of a message, the exchange could not read the next one.
   if (connection_.Send(bytes) != bytes.size()) must_close_ = true;
   if (timer_.WantsTimeOfCall()) timer_.OnSent(clock_.Now());

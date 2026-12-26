@@ -124,6 +124,7 @@ class LoggingClient final : public SimClient {
           fit_path_(fit_path),
           has_room_(!lacks_room || now / (100 * kMillisecond) % 5 != 4) {}
     void Send(std::span<const std::byte> message) { sink_.Send(message); }
+    static void SendNow() {}  // each message leaves at once
     void CloseConnection() { sink_.CloseConnection(); }
     bool SendOwnOrders(const OwnOrders& orders) {
       if (has_room_) fit_path_.OnOwnOrders(now_, orders);

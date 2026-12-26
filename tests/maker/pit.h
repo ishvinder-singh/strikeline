@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "base/time.h"
@@ -104,6 +105,11 @@ class Pit final : public ExchangeSink {
     bool operator==(const Sent&) const = default;
   };
   std::vector<Sent> TakeSent();
+  // How many messages each SendNow() has sent since the last call.
+  std::vector<int> TakeBatches() {
+    unsent_ = 0;
+    return std::exchange(batches_, {});
+  }
   [[nodiscard]] int CountSent(MessageType type) const;
 
   [[nodiscard]] const HotPath& maker() const { return *maker_; }
@@ -143,6 +149,10 @@ class Pit final : public ExchangeSink {
    public:
     explicit MakerSink(Pit& pit) : pit_(pit) {}
     void Send(std::span<const std::byte> message);
+    void SendNow() {
+      pit_.batches_.push_back(pit_.unsent_);
+      pit_.unsent_ = 0;
+    }
     void CloseConnection() { pit_.wants_to_close_ = true; }
     bool SendOwnOrders(const OwnOrders& orders) {
       if (!pit_.takes_own_orders) return false;
@@ -179,6 +189,8 @@ class Pit final : public ExchangeSink {
   std::vector<Packet> held_packets_;  // of line B
 
   std::vector<Sent> sent_;
+  std::vector<int> batches_;
+  int unsent_ = 0;  // messages since the last SendNow()
   std::vector<Record> records_;
   std::map<InstrumentId, std::int64_t> positions_;
 };

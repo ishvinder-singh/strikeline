@@ -25,6 +25,7 @@ class HotSink {
   HotSink(TimeNs now, ClientSink& sink, FitPath& fit_path)
       : now_(now), sink_(sink), fit_path_(fit_path) {}
   void Send(std::span<const std::byte> message) { sink_.Send(message); }
+  static void SendNow() {}  // each message leaves at once
   void CloseConnection() { sink_.CloseConnection(); }
   bool SendOwnOrders(const OwnOrders& orders) {
     fit_path_.OnOwnOrders(orders);

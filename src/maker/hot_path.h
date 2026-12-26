@@ -59,6 +59,7 @@ enum class KillReason : std::uint8_t {
 // does goes to a sink with these functions:
 //
 //   void Send(std::span<const std::byte> message);  one message to the exchange
+//   void SendNow();  the messages so far must not wait for later ones
 //   void CloseConnection();
 //   bool SendOwnOrders(const OwnOrders& orders);  to FitPath; false: no room
 //   void LoseOwnOrders();  to FitPath: until the next SendOwnOrders, this
@@ -177,7 +178,9 @@ class HotPath {
   template <class Sink>
   void SendPlan(TimeNs now, const QuotePlan& plan, Sink& sink);
   template <class Sink>
-  void SendQuotes(TimeNs now, std::span<const QuoteEntry> entries, Sink& sink);
+  // The first `urgent` entries replace quotes that lose money.
+  void SendQuotes(TimeNs now, std::span<const QuoteEntry> entries,
+                  std::size_t urgent, Sink& sink);
   template <class Sink>
   void SendDeleteAll(TimeNs now, Sink& sink);
   template <class Sink>
@@ -501,7 +504,7 @@ void HotPath::SendPlan(TimeNs now, const QuotePlan& plan, Sink& sink) {
   if (plan.deletes_all) {
     SendDeleteAll(now, sink);
   } else {
-    SendQuotes(now, plan.entries, sink);
+    SendQuotes(now, plan.entries, plan.urgent, sink);
   }
   policy_is_due_ = false;
   policy_wake_ = plan.next_retry;
@@ -513,7 +516,8 @@ void HotPath::SendPlan(TimeNs now, const QuotePlan& plan, Sink& sink) {
 
 template <class Sink>
 void HotPath::SendQuotes(TimeNs now, std::span<const QuoteEntry> entries,
-                         Sink& sink) {
+                         std::size_t urgent, Sink& sink) {
+  bool is_first = true;
   while (!entries.empty()) {
     const auto part =
         entries.first(std::min(entries.size(), rules_.max_quote_entries));
@@ -544,6 +548,12 @@ void HotPath::SendQuotes(TimeNs now, std::span<const QuoteEntry> entries,
     std::memcpy(message.data(), &head, sizeof(head));
     std::memcpy(message.data() + sizeof(head), part.data(), part.size_bytes());
     sink.Send(std::span<const std::byte>(message).first(size));
+    // The first message replaces the worst quotes. The others that lose money
+    // leave together, and the rest does not delay them.
+    const bool is_last_urgent = urgent > 0 && urgent <= part.size();
+    urgent -= std::min(urgent, part.size());
+    if (is_first || is_last_urgent) sink.SendNow();
+    is_first = false;
     orders_.OnMassQuoteSent(next_seq_, part);
     for (const QuoteEntry& entry : part) {
       Write(now,
@@ -617,6 +627,7 @@ void HotPath::Send(TimeNs now, Message message, Sink& sink) {
   message.header =
       HeaderFor<Message>(next_seq_, static_cast<std::uint64_t>(now));
   sink.Send(AsBytes(message));
+  sink.SendNow();
   if constexpr (std::is_same_v<Message, Logon> ||
                 std::is_same_v<Message, Heartbeat>) {
     ++next_seq_;

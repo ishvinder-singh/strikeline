@@ -210,6 +210,7 @@ void Pit::MakerSink::Send(std::span<const std::byte> message) {
     pit_.sent_.push_back({.time = pit_.now_, .type = header.type});
   if (header.type == pit_.held_type_) pit_.holds_requests_ = true;
   pit_.requests_.emplace_back(message.begin(), message.end());
+  ++pit_.unsent_;
 }
 
 std::size_t Pit::Send(ConnectionId /*connection*/,

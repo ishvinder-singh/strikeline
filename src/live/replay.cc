@@ -49,6 +49,7 @@ class ReplaySink {
                         .kind = WireKind::kMessageSent,
                         .bytes = {message.begin(), message.end()}});
   }
+  static void SendNow() {}
   void CloseConnection() {
     outputs_.push_back(
         {.time = now_, .kind = WireKind::kConnectionClosed, .bytes = {}});
