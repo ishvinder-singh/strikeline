@@ -5,7 +5,7 @@ simulator's costs are assumptions: the market maker needs 1 µs for an event, 5 
 moves are random numbers, except in [one experiment](#does-it-matter-with-real-prices).
 
 **The random market is turbulent.** Its moves amount to a volatility of 95% per year (252 days of 6.5 hours), also because 3% of
-them are four times as large as usual. The 20 minutes of SPY in that experiment had 11%. The options count time around the
+them are four times as large as usual. The recorded moves in that experiment have 11 and 46%. The options count time around the
 clock, on 365 days. In that time, the future moves with 220%, and the options are priced with 18 to 20%. So a run shows a
 stressful minute and not an average one.
 
@@ -25,8 +25,10 @@ script now says "many" and "few". If "fast" means a short reaction time, the exp
 | If the sniper is faster, holding back its orders helps much if the market maker has many messages, and little if it has few | The second half is wrong for the three policies that sort quotes by loss, and right for the other two |
 | With larger or more frequent moves, every policy captures less | Yes, except `delete_requote` with 200 messages and larger moves, where no difference shows |
 | They do not change which policy is the best | Wrong: `worst_first` falls behind |
-| With recorded moves and 15 or 25 messages per second, the same policy wins as with random ones | Wrong: the two policies are equal |
-| Recorded moves come in groups, so with 50 messages per second `reserve_delete` wins against a sniper with many | Wrong: equal there too |
+| With the moves of a calm day and 15 or 25 messages per second, the same policy wins as with random ones | Wrong: the two policies are equal |
+| Those moves come in groups, so with 50 messages per second `reserve_delete` wins against a sniper with many | Wrong: equal there too |
+| With the moves of a turbulent day and 15 or 25 messages per second, the same policy wins as with random ones, but by less | Yes in 18 of 24 markets. In the other six, with 25 messages against a sniper with few, the difference is at most 21 and may be chance |
+| With 50 or 200 messages per second, the two are equal on that day to within 1% | Wrong in one market of 24, where `reserve_delete` leads by 809 |
 | With 15 or 25 messages per second, it pays to keep some for the next move. With 200 it matters little | Yes. With 200, the difference is at most 3% |
 | If `cost_based` expects a smaller loss, it does better against a sniper with few messages and worse against one with many | Yes, with 15 or 25 messages per second |
 | In short gaps of the feed it is best to wait, in long ones to delete all quotes | Only the second half shows |
@@ -91,17 +93,41 @@ All numbers: [the 48 markets](../results/xp1.md), [the runs with other settings]
 
 ### Does it matter with real prices?
 
-Not in the 20 minutes that I tried. `worst_first` and `reserve_delete` ran again in the 48 markets, with the moves of SPY, a
-fund that follows the S&P 500, on 30 December 2019 from 10:00 to 10:20 in New York. Each run has one of the minutes. The
-simulated future follows the middle of SPY's best prices on Nasdaq, in its own ticks.
+On a turbulent day it does if there are few messages, and on a calm one it does not. `worst_first` and `reserve_delete` ran
+again in the 48 markets, with the moves of SPY, a fund that follows the S&P 500, from 10:00 to 10:20 in New York. Each run has
+one of the minutes. The simulated future follows the middle of SPY's best prices, in its own ticks.
 
-Both policies capture between 6,663 and 6,812 in every market, and they differ by at most 61, less than 1%. Only in two markets
-does the 95% interval of the difference not include 0, and there it is 1 and 14. The price changed 0.2 times per second instead
-of 6.2. I have not measured from which volatility on the choice between the two matters, and did not try the other three
-policies or another day.
+| | Random moves | 2 March 2020 | 30 December 2019 |
+|---|---:|---:|---:|
+| Volatility per year | 95% | 46% | 11% |
+| Changes of the price per second | 6.2 | 1.2 | 0.2 |
 
-`analysis/moves_from_itch.py` makes the moves from a file of Nasdaq. The data belongs to Nasdaq and is not in this
-repository. [All numbers](../results/xp1_recorded.md)
+The lead of `reserve_delete` in price units per second, from the lowest to the highest of six markets:
+
+| Messages per second | Those of the sniper | Random moves | 2 March 2020 | 30 December 2019 |
+|---:|---:|---:|---:|---:|
+| 15 | 20 | -1,484 to -785 | -505 to -396 | -3 to +1 |
+| 15 | 500 | +16,956 to +28,586 | +730 to +1,452 | -40 to +14 |
+| 25 | 20 | -958 to -609 | -21 to -5 | -3 to -1 |
+| 25 | 500 | +12,434 to +15,034 | +37 to +918 | -61 to +6 |
+| 50 | 20 | -10 to -3 | 0 | -4 to -2 |
+| 50 | 500 | -6 to +11,772 | 0 to +809 | -56 to +35 |
+| 200 | 20 | 0 | 0 | 0 |
+| 200 | 500 | 0 to +193 | 0 to +11 | -9 to +18 |
+
+On the turbulent day, the 95% interval of the lead includes 0 in all six markets with 25 messages against a sniper with 20. With
+15 messages it never does. For scale: except against a sniper that needs 20 µs and is not held back, both policies capture
+between 5,161 and 6,727 on that day.
+
+- I tried the calm day first, then looked for a turbulent one. I tried no other days, and not the other three policies.
+- The prices of the calm day are from Nasdaq. Of the turbulent day I found only those of Nasdaq BX, a small exchange. There, the
+  best prices of SPY were more than 6 cents apart for 70% of the time, and their middle flickered. So it counts only while they are
+  at most 6 cents apart. The simulated price therefore moves later than the real one, and less often. I chose the limit before the
+  first run: it is the widest one with which the volatility is about the same, 42 to 46%, whether one looks at the price every
+  second or every minute.
+
+`analysis/moves_from_itch.py` makes the moves from a file of Nasdaq. The data belongs to Nasdaq and is not in this repository. All
+numbers: [the calm day](../results/xp1_recorded.md), [the turbulent day](../results/xp1_recorded_turbulent.md)
 
 ## What should it do while it cannot see the market?
 

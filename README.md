@@ -60,8 +60,9 @@ compares what I expected with what came out.
   when the others do not suffice (`reserve_delete`). Against a sniper with few messages, replacing the worst quotes first
   (`worst_first`) captures more, by 609 to 1,484 price units per second. If the moves are twice as large or four times as
   frequent, it falls behind there too.
-- With the moves of SPY in 20 calm minutes of December 2019, a volatility of 11%, the choice between these two did not matter:
-  in all 48 markets, they captured the same to within 1%. I had expected the same winners as with random moves.
+- With recorded moves of SPY, it depends on the day. In 20 turbulent minutes of March 2020, a volatility of 46%, the same
+  policies win as with random moves, but by less: with 15 messages per second, by 396 to 1,452. In 20 calm minutes of December 2019, a
+  volatility of 11%, both captured the same to within 1%.
 - If the sniper is faster, more messages can make things worse: `reserve_delete` then loses more with 200 messages per
   second than with 15.
 - If the exchange holds back the sniper's orders for 100 µs, `reserve_delete` with 15 messages loses nothing to it any
