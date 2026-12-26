@@ -347,9 +347,8 @@ void MakerInvariants::CheckRecovery(TimeNs now, TimeNs allowed,
                                     const HotPath& maker, const World& world) {
   if (now < next_look_) return;
   // In a busy market, a policy may always have some quotes to replace.
-  const int percent = has_many_moves_                 ? 60
-                      : recovered_at_ > harmed_until_ ? 75
-                                                      : 90;
+  int percent = recovered_at_ > harmed_until_ ? 75 : 90;
+  if (has_many_moves_) percent = 60;
   if (books_are_complete && HasRecovered(now, percent, maker, world)) {
     recovered_at_ = now;
     next_look_ = now + kSecond;
