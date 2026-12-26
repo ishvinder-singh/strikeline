@@ -1,6 +1,7 @@
 #include "apps/scenario.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <ios>
 #include <iterator>
@@ -64,6 +65,14 @@ SimInput ReadScenario(const std::string& path,
   AddSimKeys(config, input.config);
   Read(path, settings, config, input);
   return input;
+}
+
+void AddDrawnFaults(SimInput& input) {
+  const SimConfig& config = input.config;
+  if (!config.faults_file.empty()) return;
+  input.faults =
+      DrawFaults(config.profile, static_cast<std::uint64_t>(config.world.seed),
+                 config.world.duration, config.maker.vol_source == "fitted");
 }
 
 LiveInput ReadLiveScenario(const std::string& path,

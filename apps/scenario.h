@@ -20,10 +20,13 @@ class UserError : public std::runtime_error {
 
 // Reads a scenario file and the files that it names, whose paths are relative
 // to the current directory. Each setting, like "world.seed=7", replaces a value
-// of the file. Without a file of faults, the caller must draw them. Throws
+// of the file. Without a file of faults, AddDrawnFaults() must follow. Throws
 // UserError.
 [[nodiscard]] SimInput ReadScenario(const std::string& path,
                                     const std::vector<std::string>& settings);
+
+// Draws the faults with the seed, unless the scenario names a file of them.
+void AddDrawnFaults(SimInput& input);
 
 // A scenario for the live programs also has the section [live].
 struct LiveInput {

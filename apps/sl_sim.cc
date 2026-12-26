@@ -197,12 +197,7 @@ int Main(std::span<char* const> arguments) {
     input.config.world.seed = seed;
     if (options.draw)
       DrawSettings(static_cast<std::uint64_t>(seed), input.config);
-    if (input.config.faults_file.empty()) {
-      input.faults =
-          DrawFaults(input.config.profile, static_cast<std::uint64_t>(seed),
-                     input.config.world.duration,
-                     input.config.maker.vol_source == "fitted");
-    }
+    AddDrawnFaults(input);
     const bool is_good = options.results
                              ? PrintResults(input)
                              : RunOnce(input, options.shrink, first == last);
