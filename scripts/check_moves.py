@@ -74,8 +74,9 @@ EXPECTED = [
 ]
 
 
-def convert(day, name="ABC"):
-    return moves_from_itch.convert(io.BytesIO(b"".join(day)), name, START, windows=2, length=1000 * MILLISECOND)
+def convert(day, name="ABC", **options):
+    stream = io.BytesIO(b"".join(day))
+    return moves_from_itch.convert(stream, name, START, windows=2, length=1000 * MILLISECOND, **options)
 
 
 def fails(*arguments):
@@ -103,6 +104,9 @@ def main():
         found = convert(DAY)
         if found != EXPECTED:
             sys.exit(f"expected {EXPECTED}\nfound    {found}")
+    # At the only move of the second file, the prices are six cents apart.
+    if convert(DAY, widest=600) != EXPECTED or convert(DAY, widest=599) != [EXPECTED[0], []]:
+        sys.exit("the limit for the distance of the prices does not work")
     if not fails(DAY[:-1]) or not fails(DAY, "XYZ"):
         sys.exit("a file that ends too early or does not have the stock is no error")
 

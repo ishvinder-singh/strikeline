@@ -1,6 +1,7 @@
 """Turns the prices of a stock into moves of the future, one file for each window of time.
 
   python3 moves_from_itch.py FILE SYMBOL DIRECTORY [--start 10:00] [--windows 20] [--seconds 60]
+    [--widest CENTS]
 
 FILE is a day of Nasdaq TotalView-ITCH 5.0, compressed with gzip, as on https://emi.nasdaq.com/ITCH/. With "-", it comes
 from the standard input, and the program stops reading after the last window:
@@ -9,7 +10,8 @@ from the standard input, and the program stops reading after the last window:
 
 The future follows the middle between the best bid and ask that Nasdaq shows. Each window begins at the future's usual
 start price. The future moves to the nearest price of its own as soon as the stock has moved by a tick of the future.
-Use the files as world.moves_file. The data belongs to Nasdaq, so this repository does not contain any.
+On a small exchange, the best prices are often far apart, and the middle flickers although the stock is still. With
+--widest, the middle counts only while they are at most so many cents apart. Use the files as world.moves_file. The data belongs to Nasdaq, so this repository does not contain any.
 """
 
 import argparse
@@ -77,10 +79,10 @@ class Book:
             self._remove(old, left)
             self._add(new, side, shares, price)
 
-    def middle(self):
-        """Twice the middle, so that it is a whole number. None if there is none."""
+    def middle(self, widest):
+        """Twice the middle, so that it is a whole number. None if there is none, or if the prices are further apart."""
         bid, ask = self._best[b"B"], self._best[b"S"]
-        return bid + ask if bid is not None and ask is not None and bid < ask else None
+        return bid + ask if bid is not None and ask is not None and 0 < ask - bid <= widest else None
 
     def _add(self, order, side, shares, price):
         self._orders[order] = [side, price, shares]
@@ -104,9 +106,9 @@ class Book:
                 self._best[side] = better(prices, default=None)
 
 
-def convert(stream, symbol, start, windows, length):
+def convert(stream, symbol, start, windows, length, widest=float("inf")):
     """Returns the moves of each window, as pairs of the time since its start and the new price. Times are in
-    nanoseconds, and `start` counts from midnight."""
+    nanoseconds, and `start` counts from midnight. `widest` is in units of 1/10,000 dollar."""
     book = Book()
     result = []
     middle = first = value = None
@@ -120,7 +122,7 @@ def convert(stream, symbol, start, windows, length):
             first, value = middle, START_PRICE
             result.append([])
         book.apply(message)
-        middle = book.middle() or middle
+        middle = book.middle(widest) or middle
         if result:
             price = START_PRICE * middle / first
             if abs(price - value) >= TICK:
@@ -137,12 +139,14 @@ def main():
     parser.add_argument("--start", default="10:00")
     parser.add_argument("--windows", type=int, default=20)
     parser.add_argument("--seconds", type=int, default=60)
+    parser.add_argument("--widest", type=int, metavar="CENTS")
     options = parser.parse_args()
     hours, minutes = map(int, options.start.split(":"))
     start = (hours * 60 + minutes) * 60 * SECOND
 
     with gzip.open(sys.stdin.buffer if options.file == "-" else options.file) as stream:
-        windows = convert(stream, options.symbol, start, options.windows, options.seconds * SECOND)
+        widest = float("inf") if options.widest is None else options.widest * 100
+        windows = convert(stream, options.symbol, start, options.windows, options.seconds * SECOND, widest)
     options.directory.mkdir(parents=True, exist_ok=True)
     for i, moves in enumerate(windows):
         lines = [f"{time}ns, {value}\n" for time, value in moves]

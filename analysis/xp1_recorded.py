@@ -1,18 +1,21 @@
 """Experiment 1 again, with the price moves of a real stock instead of random ones.
 
   python3 moves_from_itch.py FILE SYMBOL DIRECTORY
-  uv run xp1_recorded.py DIRECTORY [DURATION]   by default 60s
+  uv run xp1_recorded.py DIRECTORY NAME [DURATION]   by default 60s
 
 DIRECTORY has one file of moves for each seed: 1.csv, 2.csv and so on. Only the two policies that were the best in most
-markets run.
+markets run. Writes results/NAME.csv, the raw results, and results/NAME.md, what they show.
 
-Expected before the first run:
+xp1_recorded is SPY on Nasdaq on 30 December 2019, a calm day. Expected before the first run, and both wrong:
   a. With 15 or 25 messages per second, the same policy wins as with random moves: reserve_delete if the sniper may send
      500, and worst_first if it may send 20.
   b. Real moves come in groups, so the messages run out more often. With 50 messages per second and 500 for the sniper,
      where the two policies are equal with random moves, reserve_delete wins.
 
-Writes results/xp1_recorded.csv, the raw results, and results/xp1_recorded.md, what they show.
+xp1_recorded_turbulent is SPY on Nasdaq BX on 2 March 2020, with --widest 6. Expected when I knew how often and how far
+the price moves, but before any run:
+  c. With 15 or 25 messages per second, the same policy wins as with random moves, but by less.
+  d. With 50 or 200 messages per second, the two policies are equal to within 1%.
 """
 
 import itertools
@@ -81,12 +84,13 @@ def report(cells):
 
 def main():
     directory = Path(sys.argv[1]).resolve()
-    duration = sys.argv[2] if len(sys.argv) > 2 else "60s"
+    name = sys.argv[2]
+    duration = sys.argv[3] if len(sys.argv) > 3 else "60s"
     files = [directory / f"{i + 1}.csv" for i in range(len(list(directory.glob("*.csv"))))]
     build()
     keys = list(itertools.product(LIMITS, SNIPER_LIMITS, LATENCIES, DEFERRALS, POLICIES))
     cells = dict(zip(keys, in_parallel(lambda key: run_cell(key, files, duration), keys), strict=True))
-    write_csv("xp1_recorded.csv", [run for key in keys for run in cells[key]])
+    write_csv(f"{name}.csv", [run for key in keys for run in cells[key]])
     lines, details = report(cells)
     text = [
         f"Captured edge in price units per second, the mean of {len(files)} runs of {duration}, each with other moves. In",
@@ -101,7 +105,7 @@ def main():
         "",
         *details,
     ]
-    (RESULTS / "xp1_recorded.md").write_text("\n".join(text) + "\n")
+    (RESULTS / f"{name}.md").write_text("\n".join(text) + "\n")
 
 
 if __name__ == "__main__":
