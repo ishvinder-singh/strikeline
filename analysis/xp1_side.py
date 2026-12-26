@@ -7,7 +7,7 @@ The sniper needs 40us, and the exchange holds back no orders. Each part changes 
 Expected before the first run:
   a. hit_rate is the share of the possible loss that cost_based expects. If the sniper may send 500 messages, a lower
      share costs money, because the sniper takes nearly every old quote. If it may send 20, a lower share earns more.
-  b. pace_share is the part of the messages that quotes may not use if they lose nothing. With 15 or 25 messages per
+  b. pace_share is the part of the messages that may not improve quotes that lose nothing. With 15 or 25 messages per
      second, 0 is worse than 0.5, because the messages are gone when the price moves. With 200, it changes little.
   c. If the price moves further or more often, every policy captures less, but the best policy stays the same.
 
@@ -118,12 +118,13 @@ def main():
         "",
         *compare(hits, ["Limit", "Sniper limit"], HIT_RATES, 1),
         "",
-        "Other values of `pace_share`, the part of the messages that quotes may not use if they lose nothing. Usual: 0.5.",
+        "Other values of `pace_share`, the part of the messages that may not improve quotes that lose nothing. Usual: 0.5.",
         "`batch` and `delete_requote` do not have it.",
         "",
         *compare(paces, ["Limit", "Sniper limit", "Policy"], PACE_SHARES, 0.5),
         "",
-        "Larger and more frequent moves. The size is a standard deviation in price units. Usual: 50 and 10 per second.",
+        "Larger and more frequent moves. The size is the standard deviation of the usual moves in price units; 3% of the",
+        "moves are four times as large. Usual: 50 and 10 per second.",
         "`Best` names the policy with the highest mean, and every other one if the interval of the difference to it",
         "includes 0.",
         "",

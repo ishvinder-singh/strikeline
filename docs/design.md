@@ -35,8 +35,8 @@ Each part is a class without a clock, sockets, files or threads. It gets events 
 ## The hot path
 
 All events end in one function, `HotPath::Continue`. An event only changes the state. `Continue` then does what the state
-allows, always in this order: tell the fit path about own orders, price the options, repeat a rejected deletion, act on a
-gap in the feed, hedge, run the policy. The reasons not to quote, such as a gap, a missing curve or a lost connection, can
+allows, always in this order: tell the fit path about own orders, price the options, repeat a rejected deletion, set
+the protection and reactivate quotes, act on a gap in the feed, hedge, run the policy. The reasons not to quote, such as a gap, a missing curve or a lost connection, can
 therefore come and go in any order, and no combination needs code of its own.
 
 After its start it allocates no memory, and it has no lock. Live, one thread runs it and polls the sockets without ever
@@ -60,8 +60,7 @@ closer together than they were sent.
 
 A move of the future makes many quotes wrong, and one message can replace 20 options. The policies of
 [results.md](results.md) decide what to send if the messages do not suffice. `reserve_delete` and `cost_based` never use the
-last message for anything but the deletion of all quotes, so they can always leave the market. Hedges leave that message
-too, with every policy.
+last message for quotes, so they can always delete all of them. Hedges leave that message too, with every policy.
 
 ### Gaps in the feed
 
@@ -121,5 +120,7 @@ knows every quote that may rest at the exchange. Failing runs can be shortened t
 - Snipers send their orders a fixed time after each move, against all quotes that lose money then, as far as their messages
   allow. They do not react to changes of the volatility.
 - Interest rates are 0, the options are European, and their time to expiry stands still during a run.
+- The future moves at random times by random amounts, and 3% of the moves are four times as large as usual. All of it is
+  invented, not fitted to a real market.
 - The future always has a bid and an ask, one tick apart, for 100 contracts each. After a trade they are filled up again.
 - The formats are not those of a real exchange, although the ideas come from Eurex T7.

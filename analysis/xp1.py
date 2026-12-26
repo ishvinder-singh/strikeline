@@ -2,7 +2,8 @@
 
   uv run xp1.py [SEEDS [DURATION]]   by default 20 seeds of 60s
 
-Expected before the first run:
+Expected before the first run, from a plan of the day before. After it, only the words of b changed: the plan called
+snipers with many messages "fast" and those with few "slow".
   a. No policy wins everywhere.
   b. If the sniper may send many messages and the market maker few, reserve_delete beats worst_first. If the sniper
      may send few, it loses to it.

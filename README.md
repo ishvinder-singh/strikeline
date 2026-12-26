@@ -40,7 +40,7 @@ number of messages, and how fast a C++ system can do it.
 ## Results
 
 All results are from the simulator, with 20 seeds of 60 s for each point. The price moves are random numbers and amount to a
-volatility of 77% per year, so this is a turbulent market. How fast the live programs react is not measured yet. Captured edge is how much better than the options' true value the market maker
+volatility of 95% per year, so this is a turbulent market. How fast the live programs react is not measured yet. Captured edge is how much better than the options' true value the market maker
 trades, before the costs of hedging, in price units per second. A sniper is a trader with fast data that hits quotes with an
 old price. [docs/results.md](docs/results.md) compares what I expected with what came out.
 
@@ -50,10 +50,10 @@ old price. [docs/results.md](docs/results.md) compares what I expected with what
 
 - With 15 or 25 messages per second against a sniper with many, it is best to keep one message back, and to delete all quotes
   when the others do not suffice (`reserve_delete`). Against a sniper with few messages, replacing the worst quotes first
-  (`worst_first`) captures a little more. If the moves are twice as large or four times as frequent, it falls behind there
+  (`worst_first`) captures more, by 609 to 1,484 price units per second. If the moves are twice as large or four times as frequent, it falls behind there
   too.
-- In a calm market, the choice does not matter. With the moves of SPY in 20 minutes of December 2019, a volatility of 11%,
-  these two policies were equal in all 48 markets. I had expected the same winners as with random moves.
+- With the moves of SPY in 20 calm minutes of December 2019, a volatility of 11%, the choice between these two did not matter:
+  in all 48 markets, they captured the same to within 1%. I had expected the same winners as with random moves.
 - If the sniper is faster, more messages can make things worse: `reserve_delete` then loses more with 200 messages per
   second than with 15.
 - If the exchange holds back the sniper's orders for 100 µs, `reserve_delete` with 15 messages loses nothing to it any

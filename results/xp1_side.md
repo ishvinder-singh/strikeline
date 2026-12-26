@@ -15,7 +15,7 @@ nothing.
 | 200 | 20 | 6,559 (+0 to +0) | 6,559 (+0 to +0) | 6,559 |
 | 200 | 500 | 6,508 (+0 to +0) | 6,508 (+0 to +0) | 6,508 |
 
-Other values of `pace_share`, the part of the messages that quotes may not use if they lose nothing. Usual: 0.5.
+Other values of `pace_share`, the part of the messages that may not improve quotes that lose nothing. Usual: 0.5.
 `batch` and `delete_requote` do not have it.
 
 | Limit | Sniper limit | Policy | 0 | 0.5 | 0.8 |
@@ -45,7 +45,8 @@ Other values of `pace_share`, the part of the messages that quotes may not use i
 | 200 | 500 | reserve_delete | 6,527 (-11 to +52) | 6,508 | 6,364 (-194 to -83) |
 | 200 | 500 | cost_based | 6,527 (-11 to +52) | 6,508 | 6,364 (-194 to -83) |
 
-Larger and more frequent moves. The size is a standard deviation in price units. Usual: 50 and 10 per second.
+Larger and more frequent moves. The size is the standard deviation of the usual moves in price units; 3% of the
+moves are four times as large. Usual: 50 and 10 per second.
 `Best` names the policy with the highest mean, and every other one if the interval of the difference to it
 includes 0.
 

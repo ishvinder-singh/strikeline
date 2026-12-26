@@ -40,7 +40,8 @@ struct WorldConfig {
   // The future
   std::int64_t start_price = 500'025;
   double move_rate = 10;
-  double move_size = 50;  // standard deviation
+  // Standard deviation. 3% of the moves are four times as large.
+  double move_size = 50;
   std::string moves_file;
 
   // The hidden volatility surface
