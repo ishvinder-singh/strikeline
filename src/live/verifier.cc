@@ -148,7 +148,7 @@ void Verifier::OnRequest(TimeNs now, const RequestHandled& request) {
                "reason " + std::to_string(request.reject_reason));
     }
   }
-  if (request.reject_reason != 0) return;
+  if (request.reject_reason != 0 || type == MessageType::kHeartbeat) return;
 
   if (request.participant == kMaker) {
     if (type == MessageType::kDeleteAllQuotes) all_deleted_ = true;

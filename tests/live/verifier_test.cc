@@ -130,6 +130,21 @@ TEST(Verifier, FindsNothingInAGoodRun) {
   EXPECT_EQ(counts.own_orders, std::ssize(quotes));
 }
 
+// The exchange answers them for free.
+TEST(Verifier, DoesNotCountHeartbeatsAsMessages) {
+  int heartbeats = 0;
+  const Verifier verifier = Verify(Simulate(), [&](Record& record) {
+    if (record.type != RecordType::kPolicyRun) return true;
+    ++heartbeats;
+    Replace(record, RequestHandled{.participant = kMaker,
+                                   .message_type = static_cast<std::uint8_t>(
+                                       MessageType::kHeartbeat)});
+    return true;
+  });
+  EXPECT_GT(heartbeats, 1'000);
+  EXPECT_THAT(verifier.errors(), IsEmpty());
+}
+
 // The journal of a killed world lacks its last records.
 TEST(Verifier, AcceptsOwnOrdersAfterTheEndOfTheJournal) {
   const Verifier verifier = Verify(Simulate(), [](Record& record) {

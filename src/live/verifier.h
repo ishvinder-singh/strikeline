@@ -33,7 +33,8 @@ namespace strikeline {
 //   delete_all    no quote rested between a deletion of all and the next quote
 //   trades        the future's feed showed the trades of the exchange's
 //                 journal, and nobody traded with themselves
-//   limit         nobody had more messages accepted than allowed
+//   limit         nobody had more messages accepted than allowed, apart from
+//                 heartbeats, which are free
 //   kill_switch   it acted only for the operator
 //   own_orders    the fit path was not told of orders of others as if they were
 //                 the market maker's, if there was always room to tell it
