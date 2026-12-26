@@ -1,6 +1,7 @@
 # Strikeline
 
 An options market maker in C++20, and the simulated exchange it trades on.
+[Run it in your browser](https://ishvinder-singh.github.io/strikeline/).
 
 A market maker keeps hundreds of quotes in the market. When the price moves, many of them are wrong at once, and faster
 traders hit them. The exchange limits how many messages the maker may send. This project asks how to spend a limited
@@ -169,8 +170,8 @@ The two programs of a live run have different clocks. The viewer compares them b
 it shows the market maker too early by the time of the fastest packet.
 
 On macOS, Apple Clang builds the viewer. On Linux, it needs `-DSL_VIEWER=ON` and the packages for OpenGL and X11 in the
-[Dockerfile](Dockerfile); there I have built it, but not opened its window. With Emscripten 7.0.5, it becomes a page that
-holds the simulator and sends nothing to a server:
+[Dockerfile](Dockerfile); there I have built it, but not opened its window. With Emscripten 7.0.5, it becomes
+[the demo page](https://ishvinder-singh.github.io/strikeline/), which holds the simulator and sends nothing to a server:
 
 ```
 emcmake cmake -S . -B build/browser -DCMAKE_BUILD_TYPE=Release && cmake --build build/browser --target sl_view_app
