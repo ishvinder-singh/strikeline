@@ -196,6 +196,19 @@ TEST(Quoter, PolicyTable) {
             "5 940/1060, 6 940/1060");
 }
 
+TEST(Quoter, EmptySidesFirstThenTheFurthestFromTheirTarget) {
+  Desk desk(ConfigOf("worst_first"));
+  for (InstrumentId option = 1; option <= 5; ++option)
+    desk.Rest(option, 940, 1'060);
+  desk.Rest(6, 940, 0);
+  desk.SetValue(2, 1'020);
+  desk.SetValue(3, 1'040);
+  desk.SetValue(4, 970);
+  desk.SetValue(5, 1'020);
+  EXPECT_EQ(Describe(desk.Plan()),
+            "6 -/1060, 3 980/1100 | 4 910/1030, 2 960/1080 | 5 960/1080");
+}
+
 TEST(Quoter, CostBasedDeletesIfTheLossIsLarger) {
   const auto plan = [](double edge_rate, double hit_rate) {
     MakerConfig config = ConfigOf("cost_based");
