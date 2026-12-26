@@ -1,11 +1,13 @@
 #include "maker/quoter.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
-#include <tuple>
+#include <utility>
 
 #include "base/time.h"
 #include "base/types.h"
@@ -19,6 +21,11 @@ namespace strikeline {
 namespace {
 
 constexpr std::int32_t kTick = TickOf(Product::kOptions);
+
+// Of the keys that changes are sorted by.
+constexpr int kIndexBits = 10;
+constexpr std::uint64_t kIndexMask = (1 << kIndexBits) - 1;
+static_assert(kMaxOptions <= 1 << kIndexBits);
 
 std::size_t SlotOf(InstrumentId option, Side side) {
   return 2 * (option - std::size_t{1}) + IndexOf(side);
@@ -54,6 +61,8 @@ Quoter::Quoter(const MakerConfig& config, std::size_t max_entries,
               : 1),
       rejections_(2 * contracts.option_count()) {
   changes_.reserve(contracts.option_count());
+  keys_.reserve(contracts.option_count());
+  sorted_.reserve(contracts.option_count());
   entries_.reserve(contracts.option_count());
 }
 
@@ -177,13 +186,31 @@ void Quoter::FindChanges(const Situation& situation) {
 
 // Which of them to send
 
+// By reason, then by edge or distance, then by option. To sort by one number is
+// faster than by three.
+std::uint64_t Quoter::KeyOf(const Change& change, std::size_t index) {
+  if (change.reason == Reason::kLosesMoney) {
+    // Of two negative numbers, the lower one has the larger bits. The index
+    // takes the place of the last ones, so edges that differ by less than a
+    // trillionth count as equal. The first bit is 0.
+    return (~std::bit_cast<std::uint64_t>(change.edge) & ~kIndexMask) | index;
+  }
+  const std::uint64_t nearness = std::numeric_limits<std::uint32_t>::max() -
+                                 static_cast<std::uint32_t>(change.distance);
+  return std::uint64_t{1} << 63 |
+         static_cast<std::uint64_t>(change.reason) << 60 |
+         nearness << kIndexBits | index;
+}
+
 void Quoter::SortByImportance() {
-  std::ranges::sort(changes_, {}, [](const Change& change) {
-    return std::tuple(
-        change.reason,
-        change.reason == Reason::kLosesMoney ? change.edge : -change.distance,
-        change.entry.instrument);
-  });
+  keys_.clear();
+  for (std::size_t i = 0; i < changes_.size(); ++i)
+    keys_.push_back(KeyOf(changes_[i], i));
+  std::ranges::sort(keys_);
+  sorted_.clear();
+  for (const std::uint64_t key : keys_)
+    sorted_.push_back(changes_[key & kIndexMask]);
+  std::swap(changes_, sorted_);
 }
 
 void Quoter::Take(const Situation& situation, std::uint32_t reserve,

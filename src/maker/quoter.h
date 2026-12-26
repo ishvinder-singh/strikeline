@@ -87,13 +87,13 @@ class Quoter {
   struct SideChange {
     Reason reason{};
     OrderState::Quote quote;
-    double distance = 0;  // of the old price from the target
+    std::int32_t distance = 0;  // of the old price from the target
   };
   struct Change {
     Reason reason{};
     // Of the sides that change. `edge` is that of a quote that loses money.
     double edge = 0;
-    double distance = 0;
+    std::int32_t distance = 0;
     double loss = 0;  // edge times quantity, positive
     QuoteEntry entry;
   };
@@ -117,6 +117,8 @@ class Quoter {
                                            OrderState::Quote target,
                                            double edge);
   void FindChanges(const Situation& situation);
+  // The smaller, the more important. The last bits are the index.
+  static std::uint64_t KeyOf(const Change& change, std::size_t index);
   void SortByImportance();
   // Puts the changes that may leave now into the plan, while more than
   // `reserve` messages are available.
@@ -142,6 +144,8 @@ class Quoter {
 
   QuotePlan plan_;
   std::vector<Change> changes_;      // that would be made with enough messages
+  std::vector<std::uint64_t> keys_;  // working memory of SortByImportance()
+  std::vector<Change> sorted_;       // the same
   double stuck_loss_ = 0;            // of losing quotes that cannot change now
   std::vector<QuoteEntry> entries_;  // of the plan
   std::vector<Rejection> rejections_;  // for each side
