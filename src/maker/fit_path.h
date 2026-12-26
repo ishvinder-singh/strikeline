@@ -180,6 +180,13 @@ void FitPath::Fit(TimeNs now, Sink& sink) {
                                         inputs_.expiry(i).points.size()),
                                     .expiry = static_cast<std::uint8_t>(i),
                                     .outcome = outcome}));
+    for (const SviPoint& point : inputs_.expiry(i).points) {
+      sink.Journal(MakeRecord(now, Actor::kFitPath,
+                              FitPoint{.k = point.k,
+                                       .variance = point.variance,
+                                       .weight = point.weight,
+                                       .expiry = i}));
+    }
     if (outcome != FitOutcome::kAccepted) continue;
     has_news = true;
     const SviCurve& curve = update_.surface.curves[i];

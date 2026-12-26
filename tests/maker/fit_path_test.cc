@@ -154,13 +154,16 @@ class Market final : public ExchangeSink {
   // Of the exchange and of the fit path
   void Journal(const Record& record) override {
     if (record.type == RecordType::kFitDone)
-      fits.push_back({record.time, BodyOf<FitDone>(record)});
+      fits.push_back({record.time, BodyOf<FitDone>(record), {}});
+    if (record.type == RecordType::kFitPoint)
+      fits.back().points.push_back(BodyOf<FitPoint>(record));
   }
   void SendSurface(const SurfaceUpdate& update) { updates.push_back(update); }
 
   struct Fit {
     TimeNs time = 0;
     FitDone result;
+    std::vector<FitPoint> points;
   };
 
  private:
@@ -225,6 +228,26 @@ TEST(FitPath, FindsTheVolatility) {
     EXPECT_LT(LargestError(market.contracts(), market.updates[0].surface,
                            market.surface, expiry),
               0.002);
+  }
+}
+
+TEST(FitPath, RecordsThePointsOfEachFit) {
+  Market market;
+  market.Quote(kOther, 120);
+  market.Advance(kFirstRound);
+  ASSERT_EQ(market.fits.size(), 3u);
+  for (std::size_t expiry = 0; expiry < 3; ++expiry) {
+    const Market::Fit& fit = market.fits[expiry];
+    const auto& used = market.fit().inputs().expiry(expiry).points;
+    ASSERT_GT(used.size(), 0u);
+    ASSERT_EQ(fit.points.size(), used.size());
+    EXPECT_EQ(fit.result.options, used.size());
+    for (std::size_t i = 0; i < used.size(); ++i) {
+      EXPECT_EQ(fit.points[i].expiry, expiry);
+      EXPECT_EQ(fit.points[i].k, used[i].k);
+      EXPECT_EQ(fit.points[i].variance, used[i].variance);
+      EXPECT_EQ(fit.points[i].weight, used[i].weight);
+    }
   }
 }
 

@@ -157,6 +157,9 @@ constexpr std::array kCurveAccepted = {
     SL_FIELD(CurveAccepted, a),     SL_FIELD(CurveAccepted, b),
     SL_FIELD(CurveAccepted, rho),   SL_FIELD(CurveAccepted, m),
     SL_FIELD(CurveAccepted, sigma), SL_FIELD(CurveAccepted, expiry)};
+constexpr std::array kFitPoint = {
+    SL_FIELD(FitPoint, k), SL_FIELD(FitPoint, variance),
+    SL_FIELD(FitPoint, weight), SL_FIELD(FitPoint, expiry)};
 constexpr std::array kPacketTiming = {SL_FIELD(PacketTiming, seq),
                                       SL_FIELD(PacketTiming, due),
                                       SL_FIELD(PacketTiming, sending)};
@@ -208,6 +211,7 @@ constexpr std::array kLayouts = {
     LayoutOf<KillSwitch>("KillSwitch", kKillSwitch),
     LayoutOf<FitDone>("FitDone", kFitDone),
     LayoutOf<CurveAccepted>("CurveAccepted", kCurveAccepted),
+    LayoutOf<FitPoint>("FitPoint", kFitPoint),
     LayoutOf<PacketTiming>("PacketTiming", kPacketTiming),
     LayoutOf<ReactionTiming>("ReactionTiming", kReactionTiming),
     LayoutOf<Losses>("Losses", kLosses),

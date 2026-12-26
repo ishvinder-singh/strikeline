@@ -48,6 +48,7 @@ enum class RecordType : std::uint16_t {
   kKillSwitch = 38,
   kFitDone = 50,
   kCurveAccepted = 51,
+  kFitPoint = 52,
   // Only in journals of the live programs
   kPacketTiming = 40,
   kReactionTiming = 41,
@@ -329,6 +330,15 @@ struct FitDone {
   std::uint16_t options = 0;  // that the fit used
   std::uint8_t expiry = 0;
   FitOutcome outcome{};
+};
+
+// An option that the fit of the last FitDone record has used.
+struct FitPoint {
+  static constexpr RecordType kType = RecordType::kFitPoint;
+  double k = 0;         // ln(strike / future)
+  double variance = 0;  // until the expiry, according to the option's price
+  double weight = 0;
+  std::uint64_t expiry = 0;
 };
 
 // The parameters of the SVI curve that the market maker now uses.

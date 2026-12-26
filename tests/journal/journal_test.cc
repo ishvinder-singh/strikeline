@@ -148,6 +148,10 @@ std::vector<Record> OneOfEach() {
                                .m = 0.125,
                                .sigma = 0.1,
                                .expiry = 1}),
+      MakeRecord(
+          26, Actor::kFitPath,
+          FitPoint{
+              .k = -0.25, .variance = 0.0125, .weight = 1'500.5, .expiry = 1}),
       MakeRecord(27, kExchange,
                  PacketTiming{.seq = 90, .due = -5, .sending = 28}),
       MakeRecord(28, kHotPath,

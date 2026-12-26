@@ -3,31 +3,31 @@
     "1423402098521598556"
   ],
   "scenarios/default.ini --set world.duration=3s --set maker.policy=batch": [
-    "17581493320542295755"
+    "2996963336327127317"
   ],
   "scenarios/default.ini --set world.duration=3s --set maker.policy=worst_first": [
-    "10413075075749921750"
+    "7565302309501688139"
   ],
   "scenarios/default.ini --set world.duration=3s --set maker.policy=delete_requote": [
-    "10399410338111076643"
+    "12610040948740397611"
   ],
   "scenarios/default.ini --set world.duration=3s --set maker.policy=reserve_delete": [
-    "5844211389185320302"
+    "322726276780039108"
   ],
   "scenarios/default.ini --set world.duration=3s --set maker.policy=cost_based": [
-    "8829076060528448326"
+    "558344075394324765"
   ],
   "scenarios/base.ini --set world.duration=3s --set world.surface_sd=0.02 --set world.surface_shape=bumped": [
     "10234460937244111825"
   ],
   "scenarios/default.ini --set world.duration=3s --set sim.profile=hostile --draw --seeds 1-4": [
-    "9695469922740381205",
+    "3933152582970878377",
     "10363706122303673737",
     "15350583450479871142",
     "1591504569973760131"
   ],
   "scenarios/stress.ini --set world.duration=2s --set sim.profile=hostile --draw --seeds 1-4": [
-    "6269994677094167268",
+    "3553123472207051048",
     "10620089499682705426",
     "2659136746325139254",
     "11045832251858318167"
