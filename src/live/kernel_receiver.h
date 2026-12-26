@@ -3,9 +3,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "base/types.h"
+#include "journal/records.h"
 #include "live/live_config.h"
 #include "live/socket.h"
 #include "protocol/feed_messages.h"
@@ -35,6 +37,7 @@ class KernelReceiver {
       handler(static_cast<FeedStream>(i), *packet);
       ++packets;
     }
+    received_ += static_cast<std::uint64_t>(packets);
     return packets;
   }
 
@@ -45,11 +48,23 @@ class KernelReceiver {
     return dropped;
   }
 
-  // What the kernel granted for each stream, in bytes.
-  [[nodiscard]] int buffer_size() const { return sockets_[0].buffer_size(); }
+  // For people.
+  [[nodiscard]] std::string Describe() const {
+    return "kernel sockets with buffers of " +
+           std::to_string(sockets_[0].buffer_size()) + " bytes";
+  }
+
+  // What it has done up to now.
+  [[nodiscard]] FeedReceived Finish() const {
+    return {
+        .receiver = static_cast<std::uint64_t>(ReceiverKind::kKernelSockets),
+        .received = received_,
+        .dropped = dropped()};
+  }
 
  private:
   std::vector<UdpReceiver> sockets_;
+  std::uint64_t received_ = 0;
 };
 
 }  // namespace strikeline

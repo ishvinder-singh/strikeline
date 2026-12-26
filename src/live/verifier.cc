@@ -195,6 +195,7 @@ void Verifier::OnMatch(TimeNs now, const MatchMade& match) {
 
 void Verifier::AddMakerJournal(const JournalReader& journal) {
   CheckCompleteness(journal, "market maker's journal");
+  received_.emplace_back();
   bool in_gap = false;
   std::map<std::uint64_t, bool> packets;  // whether line A brought it
   // The numbers of the feed begin again with an epoch.
@@ -257,6 +258,9 @@ void Verifier::AddMakerJournal(const JournalReader& journal) {
       case RecordType::kGapClosed:
         in_gap = false;
         break;
+      case RecordType::kFeedReceived:
+        received_.back() = BodyOf<FeedReceived>(record);
+        break;
       case RecordType::kKillSwitch: {
         const auto reason = BodyOf<KillSwitch>(record).reason;
         if (KillReason{static_cast<std::uint8_t>(reason)} !=
@@ -295,11 +299,11 @@ void Verifier::AddWireLog(std::span<const std::byte> entries) {
   WireLogReader log(entries);
   std::uint64_t last_seq = 0;  // of the running snapshot
   std::uint64_t cycle = 0;
+  std::uint64_t& packets = logged_packets_.emplace_back(0);
   while (const auto entry = log.Next()) {
-    if (entry->header.kind != WireKind::kFeedPacket ||
-        CheckPacket(entry->bytes) != PacketError::kNone) {
-      continue;
-    }
+    if (entry->header.kind != WireKind::kFeedPacket) continue;
+    ++packets;
+    if (CheckPacket(entry->bytes) != PacketError::kNone) continue;
     const auto header = Load<PacketHeader>(entry->bytes);
     ForEachMessage(entry->bytes, [&]<class Message>(const Message& message) {
       if constexpr (std::is_same_v<Message, OrderExecute>) {
@@ -341,7 +345,31 @@ void Verifier::AddFitLog(std::span<const std::byte> entries) {
   }
 }
 
+void Verifier::CheckFeed() {
+  for (std::size_t i = 0; i < received_.size(); ++i) {
+    const std::optional<FeedReceived>& feed = received_[i];
+    if (!feed) continue;
+    if (i < logged_packets_.size() && logged_packets_[i] != feed->received) {
+      Fail("feed", 0,
+           "the hot path has logged " + std::to_string(logged_packets_[i]) +
+               " of " + std::to_string(feed->received) + " packets");
+    }
+    if (feed->receiver ==
+        static_cast<std::uint64_t>(ReceiverKind::kKernelSockets))
+      continue;
+    counts_.bypassed += static_cast<std::int64_t>(feed->received);
+    const std::uint64_t known =
+        feed->received + feed->rejected + feed->unread + feed->dropped;
+    if (feed->seen != known) {
+      Fail("feed", 0,
+           "the receiver knows of " + std::to_string(known) + " of " +
+               std::to_string(feed->seen) + " packets that the filter saw");
+    }
+  }
+}
+
 void Verifier::Finish() {
+  CheckFeed();
   counts_.audits = std::ssize(audits_);
   for (const AuditedBook& audit : audits_) {
     const auto snapshot = snapshots_.find(audit.version);

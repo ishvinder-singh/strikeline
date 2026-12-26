@@ -3,14 +3,17 @@ Then sl_verify compares what they have written.
 
   python3 tests/e2e/run.py BUILD_DIR [--output DIR] [--soak SECONDS] [--tests NAME...]
 
-Needs Linux and root. Without --tests, all tests run, and "soak" only with --soak.
+Needs Linux and root. Without --tests, all tests run, but the two that soak only with --soak.
 """
 
 import argparse
 import collections
+import contextlib
 import json
+import os
 import resource
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -19,7 +22,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "analysis"))
-from journal import Journal  # noqa: E402
+import cable  # noqa: E402
+from cable import command  # noqa: E402
+from journal import Journal, feed_packets  # noqa: E402
 
 # MakerState
 QUOTING = 6
@@ -27,42 +32,46 @@ OFFLINE = 1
 # MessageType
 DELETE_ALL_QUOTES = 4
 FILL = 72
-WORLD_ADDRESS = "10.77.0.1"
-MAKER_ADDRESS = "10.77.0.2"
+WORLD_ADDRESS, MAKER_ADDRESS = cable.ADDRESSES["world"], cable.ADDRESSES["maker"]
 # The processor of each thread. The one of the fit path is often idle, so everything else may use it too.
 FIT_CPU, HOT_CPU, RECORD_CPU, WORLD_CPU = 0, 1, 2, 3
 CPUS = [f"live.cpu_fit={FIT_CPU}", f"live.cpu_hot={HOT_CPU}", f"live.cpu_record={RECORD_CPU}",
         f"live.cpu_world={WORLD_CPU}"]  # fmt: skip
+FEED_GROUP, FEED_PORT = "239.255.0.1", 21000  # line A of the future, see scenarios/live.ini
 PAUSE = 1  # seconds without a world, when it starts again
 STATE_ENTRY = 72  # bytes in the exchange's state file
 # 500 moves per second, so that 5% loss on each line hits some packets twice.
 BUSY = ["world.move_rate=500", "exchange.throttle_limit=10000"]
 
 
-def command(line):
-    subprocess.run(line.split(), check=True)
-
-
-class Network:
-    """Two network namespaces, "sl_world" and "sl_maker". The packets of the feed may get lost between them."""
+class Network(cable.Cable):
+    """What can go wrong between the two programs."""
 
     def __enter__(self):
-        self.__exit__()
-        for name in ("sl_world", "sl_maker"):
-            command(f"ip netns add {name}")
-        command("ip link add cable netns sl_world type veth peer name cable netns sl_maker")
-        for name, address in (("sl_world", WORLD_ADDRESS), ("sl_maker", MAKER_ADDRESS)):
-            command(f"ip -n {name} addr add {address}/24 dev cable")
-            command(f"ip -n {name} link set cable up")
-            command(f"ip -n {name} link set lo up")
+        super().__enter__()
         # On a busy machine, acknowledgements can be late. Then the usual buffer fills up, and the market maker begins a
         # new connection. That is right, but here it would happen by chance.
         self.limit_send_buffer(4 << 20)
         return self
 
-    def __exit__(self, *_):
-        for name in ("sl_world", "sl_maker"):
-            subprocess.run(["ip", "netns", "del", name], stderr=subprocess.DEVNULL, check=False)
+    def use_queue(self, queue):
+        """The market maker's end of the cable gets two receive queues, and all packets arrive at this one."""
+        command("ip netns exec sl_maker ethtool -L cable rx 2")
+        command("ip netns exec sl_world ethtool -L cable tx 2")
+        every_cpu = f"{(1 << os.cpu_count()) - 1:x}"
+        for i in range(2):
+            file = f"/sys/class/net/cable/queues/tx-{i}/xps_cpus"
+            words = f"echo {every_cpu if i == queue else 0} > {file}"
+            subprocess.run(["ip", "netns", "exec", "sl_world", "sh", "-c", words], check=True)
+
+    def move_address(self, *words):
+        """Takes the market maker's address from the cable and adds it again like this."""
+        command(f"ip -n sl_maker addr del {MAKER_ADDRESS}/24 dev cable")
+        command(f"ip -n sl_maker addr add {MAKER_ADDRESS}/24 {' '.join(words)}")
+
+    def filter_is_attached(self):
+        words = "ip -n sl_maker link show cable"
+        return "prog/xdp" in subprocess.run(words.split(), check=True, capture_output=True, text=True).stdout
 
     def lose_packets(self):
         """Only UDP: the kernel would repeat lost TCP segments, which takes 200 ms."""
@@ -90,14 +99,25 @@ class Network:
         subprocess.run(words.split(" "), check=True)
 
 
+@contextlib.contextmanager
+def namespace(name):
+    """Sockets that are made here belong to this network namespace."""
+    with open("/proc/self/ns/net") as own, open(f"/run/netns/{name}") as other:
+        os.setns(other.fileno(), os.CLONE_NEWNET)
+        try:
+            yield
+        finally:
+            os.setns(own.fileno(), os.CLONE_NEWNET)
+
+
 class Run:
     """The files and processes of one test."""
 
-    def __init__(self, build, directory, settings=()):
+    def __init__(self, build, directory):
         self.build = Path(build).resolve()
         self.directory = directory
         self.directory.mkdir(parents=True)
-        self.settings = settings
+        self.settings = []
         self.processes = []
         self.files = {"world": [], "maker": [], "wire-log": [], "fit-log": []}
 
@@ -113,10 +133,8 @@ class Run:
         number = len(self.files[program]) + 1
         journal = self.directory / f"{program}{number}.slj"
         self.files[program].append(journal)
-        arguments = [f"live.interface={WORLD_ADDRESS if program == 'world' else MAKER_ADDRESS}"]
-        arguments += [f"live.order_address={WORLD_ADDRESS}", f"live.journal={journal}", *CPUS]
-        arguments += [*self.settings, *settings]
-        words = ["ip", "netns", "exec", f"sl_{program}", str(self.build / f"apps/sl_{program}")]
+        arguments = [*cable.settings(program), f"live.journal={journal}", *CPUS, *self.settings, *settings]
+        words = [*cable.inside(program), str(self.build / f"apps/sl_{program}")]
         words += [str(ROOT / "scenarios/live.ini")]
         words += [word for argument in arguments for word in ("--set", argument)]
         with (self.directory / f"{program}{number}.txt").open("w") as output:
@@ -134,6 +152,10 @@ class Run:
         self.files["wire-log"].append(logs[0])
         self.files["fit-log"].append(logs[1])
         return self._start("maker", [f"live.wire_log={logs[0]}", f"live.fit_log={logs[1]}"])
+
+    def output(self, program):
+        """What its last process has printed up to now."""
+        return (self.directory / f"{program}{len(self.files[program])}.txt").read_text()
 
     def journals(self, program):
         return [list(Journal(path.read_bytes())) for path in self.files[program]]
@@ -210,7 +232,7 @@ def kernel_loopback(run, network):
 def packet_loss(run, network):
     """Also e2e.replay_is_exact: sl_verify gives the maker's input to a new one, which must send the same bytes."""
     network.lose_packets()
-    run.settings = BUSY
+    run.settings += BUSY
     world = run.start_world(32)
     maker = run.start_maker()
     time.sleep(30)
@@ -220,6 +242,7 @@ def packet_loss(run, network):
     check_activity(found)
     check(found["only_on_line_b"] > 0, "line A has lost nothing")
     check(found["gaps_closed_by_snapshot"] > 0, "no packet was lost on both lines")
+    return found
 
 
 def resting_quotes(records):
@@ -238,7 +261,7 @@ def resting_quotes(records):
 
 
 def maker_kill(run, network):
-    run.settings = BUSY
+    run.settings += BUSY
     world = run.start_world(20)
     maker = run.start_maker()
     time.sleep(3)
@@ -264,7 +287,7 @@ def maker_kill(run, network):
 
 
 def world_restart(run, network):
-    run.settings = BUSY
+    run.settings += BUSY
     world = run.start_world(20)
     maker = run.start_maker()
     time.sleep(3)
@@ -306,7 +329,7 @@ def check_return(run):
 def world_crash(run, network):
     """The new exchange still knows the fills of the old one. The journal of the first world has no end, so sl_verify
     cannot compare the fills."""
-    run.settings = BUSY
+    run.settings += BUSY
     world = run.start_world(20)
     maker = run.start_maker()
     time.sleep(3)
@@ -324,7 +347,7 @@ def world_crash(run, network):
 
 def restart_both(run, network):
     """The new market maker learns its positions from the new exchange, which has them from its state file."""
-    run.settings = BUSY
+    run.settings += BUSY
     for _ in range(2):
         world = run.start_world(20)
         maker = run.start_maker()
@@ -341,7 +364,7 @@ def restart_both(run, network):
 def full_disk(run, network):
     """There is no room for the fifth fill in the state file, so nobody may hear of it. The rest of the file must be of
     use to all later processes, although it ends within an entry."""
-    run.settings = BUSY
+    run.settings += BUSY
     room = 6 * STATE_ENTRY + 60  # epoch, session and four fills
 
     def limit():
@@ -375,7 +398,7 @@ def full_disk(run, network):
 def world_forgets(run, network):
     """Without a state file, a new exchange numbers its fills and packets from 1. The market maker would take them for
     old ones, so it must not trade there, whether it has fills or not."""
-    run.settings = BUSY
+    run.settings += BUSY
     for flow in (["world.taker_rate=0", "world.snipers=0"], []):
         world = run.start_world(20, "live.state_file=", *flow)
         maker = run.start_maker()
@@ -429,7 +452,7 @@ def tiny_send_buffer(run, network):
     """All quotes together do not fit into the kernel's buffer, so it takes only a part of some message. The exchange
     could not read the next one, so the market maker must begin a new connection each time."""
     network.limit_send_buffer(4608)
-    run.settings = BUSY
+    run.settings += BUSY
     world = run.start_world(20)
     maker = run.start_maker()
     time.sleep(5)
@@ -488,23 +511,329 @@ def hot_thread_syscalls(run, network):
     allowed = {"recvmsg", "recvfrom", "sendto", "clock_gettime"}
     check(set(calls) <= allowed, f"other system calls: {set(calls) - allowed}")
     check(calls.get("sendto", 0) > 0, "it has sent nothing")
+    return calls
 
 
-def latency_measurement(run, network):
+def latency_measurement(run, network, *more):
     """analysis/latency.py works. Its numbers mean nothing here."""
     result = run.directory / "latency.json"
     script = [sys.executable, str(ROOT / "analysis/latency.py"), str(run.build)]
-    options = ["--cpus", f"{HOT_CPU},{FIT_CPU},{RECORD_CPU},{WORLD_CPU}", "--runs", "1", "--seconds", "5"]
+    options = ["--cpus", f"{HOT_CPU},{FIT_CPU},{RECORD_CPU},{WORLD_CPU}", "--runs", "1", "--seconds", "5", *more]
     subprocess.run([*script, *options, "--output", str(result)], check=True, stdout=subprocess.DEVNULL)
-    [measured] = json.loads(result.read_text())["runs"]
+    summary = json.loads(result.read_text())
+    [measured] = summary["runs"]
     print(f"    {measured['reactions']} reactions, {measured['unprotected_moves']} moves without one")
     check(measured["reactions"] > 1000, "too few reactions")
     check(set(measured["losses"]) == {"world", "maker"}, "a journal has no end")
+    return summary["context"]
+
+
+def use_afxdp(run, network):
+    network.finish_checksums()
+    run.settings += ["live.receiver=afxdp"]
+
+
+def wait_for_receiver(run, maker):
+    """Until the market maker has its receiver, or has given up."""
+    limit = time.monotonic() + 5
+    while "the future's feed comes through AF_XDP" not in run.output("maker"):
+        check(maker.poll() is None, "it did not start")
+        check(time.monotonic() < limit, "it takes too long to start")
+        time.sleep(0.01)
+
+
+def afxdp_loopback(run, network):
+    """Packet loss with AF_XDP. sl_verify also compares the packets that the filter has seen with those that the hot
+    path has logged."""
+    use_afxdp(run, network)
+    found = packet_loss(run, network)
+    check(found["bypassed"] > 0, "no packet has bypassed the kernel's network stack")
+    feed = feed_received(run)
+    check(feed["receiver"] == 1, "a virtual cable needs the copy mode")
+    check(feed["rejected"] == 0, "it has rejected packets of the feed")
+
+
+# A packet that Linux sent to line A of the future.
+FRAME = bytes.fromhex(
+    "01005e7f0001ae4e1dfb8bc80800450000276d824000011111f60a4d0001efff00019c4052080013ca1e737472696b656c696e6521"
+)
+
+
+def receiver_of(port, address):
+    """A socket for the packets of the feed that go to this port. It has room for 100,000 of them."""
+    result = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    result.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    so_rcvbufforce = 33
+    result.setsockopt(socket.SOL_SOCKET, so_rcvbufforce, 64 << 20)
+    member = socket.inet_aton(FEED_GROUP) + socket.inet_aton(address)
+    result.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, member)
+    result.bind((FEED_GROUP, port))
+    return result
+
+
+def waiting(receiver):
+    """The packets that wait in a socket."""
+    receiver.setblocking(False)
+    packets = []
+    with contextlib.suppress(BlockingIOError):
+        while True:
+            packets.append(receiver.recv(4000))
+    return packets
+
+
+def feed_received(run):
+    """What the last market maker says about its receiver."""
+    [feed] = [record.fields for record in run.journals("maker")[-1] if record.name == "FeedReceived"]
+    print("   ", ", ".join(f"{name} {value}" for name, value in feed.items()))
+    return feed
+
+
+def afxdp_passes_other_traffic(run, network):
+    use_afxdp(run, network)
+    world = run.start_world(20)
+    maker = run.start_maker()
+    wait_for_receiver(run, maker)
+    udp = (socket.AF_INET, socket.SOCK_DGRAM)
+    with namespace("sl_maker"):
+        group = receiver_of(FEED_PORT, MAKER_ADDRESS)
+        single, other = socket.socket(*udp), socket.socket(*udp)
+        single.bind((MAKER_ADDRESS, FEED_PORT))
+        other.bind((MAKER_ADDRESS, FEED_PORT + 100))
+        server = socket.create_server((MAKER_ADDRESS, FEED_PORT + 100))
+    for each in (group, single, other, server):
+        each.settimeout(2)
+    # Another network on the same cable.
+    for program in cable.ADDRESSES:
+        command(f"ip -n sl_{program} link add link cable name other_network type vlan id 5")
+        command(f"ip -n sl_{program} link set other_network up")
+    command("ip netns exec sl_world ethtool -K cable txvlan off")
+    with namespace("sl_maker"):
+        tagged = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800))
+        tagged.bind(("other_network", 0x0800))
+        tagged.settimeout(2)
+    with namespace("sl_world"):
+        sender = socket.socket(*udp)
+        sender.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(WORLD_ADDRESS))
+        sender.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 0)  # so they are not among the copies below
+        raw = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
+        raw.bind(("cable", 0))
+        client = socket.create_connection((MAKER_ADDRESS, FEED_PORT + 100), timeout=2)
+        # Copies of what the exchange sends from now on. They wait in the sockets until the end.
+        copies = [receiver_of(FEED_PORT + i, WORLD_ADDRESS) for i in range(3)]
+        command(f"ping -q -c 3 -i 0.2 -W 1 {MAKER_ADDRESS}")
+    # The number of members of each group, the group with its lowest byte first. One is the socket "group".
+    groups = Path(f"/proc/{maker.pid}/net/igmp").read_text().split()
+    check(groups[groups.index("0100FFEF") + 1] == "5", "not three sockets for the options and one for the future")
+    connection, _ = server.accept()
+    client.sendall(b"tcp")
+    check(connection.recv(100) == b"tcp", "TCP does not get through")
+    sender.sendto(b"another port", (MAKER_ADDRESS, FEED_PORT + 100))
+    check(other.recv(100) == b"another port", "another port does not get through")
+    sender.sendto(b"another address", (MAKER_ADDRESS, FEED_PORT))
+    check(single.recv(100) == b"another address", "another address does not get through")
+
+    # Until now, no packet of the feed should have reached the kernel's network stack. Then come two for the same port
+    # that are not for the filter: one in fragments and one with IP options.
+    fragments = b"f" * 3000
+    sender.sendto(fragments, (FEED_GROUP, FEED_PORT))
+    check(group.recv(4000) == fragments, "the kernel has got a packet of the feed, or no fragments")
+    # The place of the port in packets without options holds the same number here: an option of type 0x52 and length 8.
+    options = b"\x01\x01" + FEED_PORT.to_bytes(2, "big") + bytes(8)
+    sender.setsockopt(socket.IPPROTO_IP, socket.IP_OPTIONS, options)
+    sender.sendto(b"options", (FEED_GROUP, FEED_PORT))
+    check(group.recv(100) == b"options", "the kernel has got a packet of the feed, or none with options")
+
+    with namespace("sl_world"):
+        other_network = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
+        other_network.bind(("other_network", 0))
+    other_network.send(FRAME)
+    check(tagged.recv(4000)[: len(FRAME)] == FRAME, "the kernel has not got the packet of another network")
+
+    # As many would end the program at its start.
+    damaged = 60
+    for _ in range(damaged):
+        raw.send(FRAME[:-1] + b"?")
+    time.sleep(1)
+    sent = {(stream, packet) for stream, receiver in enumerate(copies) for packet in waiting(receiver)}
+    time.sleep(0.1)
+    stop(maker)
+    stop(world)
+    run.verify()
+    feed = feed_received(run)
+    check(feed["rejected"] == damaged, f"it has rejected {feed['rejected']} of {damaged} damaged packets")
+    missing = sent - set(feed_packets((run.directory / "maker1.slw").read_bytes()))
+    check(len(sent) > 1000 and not missing, f"{len(missing)} of {len(sent)} packets are missing")
+
+
+def afxdp_kill_leaves_no_program(run, network):
+    use_afxdp(run, network)
+    world = run.start_world(20)
+    maker = run.start_maker()
+    wait_for_receiver(run, maker)
+    time.sleep(1)
+    check(network.filter_is_attached(), "there was no filter while the market maker ran")
+    maker.kill()
+    maker.wait()
+    time.sleep(0.5)
+    check(not network.filter_is_attached(), "the filter is still there")
+    stop(world)
+
+
+def afxdp_restart(run, network):
+    """Ten times without a pause. Every second time, the next market maker starts before the last one ends, so it finds
+    the network interface busy."""
+    use_afxdp(run, network)
+    world = run.start_world(60)
+    maker = run.start_maker()
+    wait_for_receiver(run, maker)
+    for i in range(10):
+        overlaps = i % 2 == 1
+        if not overlaps:
+            maker.kill()
+        following = run.start_maker()
+        if overlaps:
+            time.sleep(0.5)
+            check("AF_XDP" not in run.output("maker"), "two market makers have the same queue")
+            maker.kill()
+        wait_for_receiver(run, following)
+        maker = following
+    second = run.start_maker()
+    check(second.wait(timeout=5) == 2, "a second market maker has started")
+    check("Device or resource busy" in run.output("maker"), "it does not say why")
+    stop(maker)
+    stop(world)
+
+
+def afxdp_checks_queues(run, network):
+    use_afxdp(run, network)
+    network.use_queue(0)
+    maker = run.start_maker()
+    check(maker.wait(timeout=5) == 2, "it has started without a feed")
+    check("no packet of the feed has arrived" in run.output("maker"), "it does not say why")
+    world = run.start_world(20)
+    maker = run.start_maker()
+    wait_for_receiver(run, maker)
+    time.sleep(1)
+    stop(maker)
+    stop(world)
+
+    # The address may have a label, which is not the name of the interface.
+    network.move_address("dev", "cable", "label", "cable:1")
+    network.use_queue(1)
+    world = run.start_world(20)
+    maker = run.start_maker()
+    check(maker.wait(timeout=5) == 2, "it has started with a feed on the wrong queue")
+    reason = "queue 1 of cable receives packets of the feed"
+    check(reason in run.output("maker"), "it does not say why")
+    # Without "ip netns exec", /sys still shows the interfaces of another namespace.
+    words = [str(run.build / "apps/sl_maker"), str(ROOT / "scenarios/live.ini")]
+    words += [word for setting in [*cable.settings("maker"), *run.settings] for word in ("--set", setting)]
+    with namespace("sl_maker"):
+        entered = subprocess.run(words, cwd=run.directory, capture_output=True, text=True, check=False, timeout=5)
+    check(reason in entered.stderr, f"it does not say why: {entered.stderr}")
+    stop(world)
+
+
+def afxdp_notices_a_moved_feed(run, network):
+    """The network card begins to use another queue while the market maker runs. sl_verify must say that packets are
+    missing."""
+    use_afxdp(run, network)
+    network.use_queue(0)
+    world = run.start_world(20)
+    maker = run.start_maker()
+    wait_for_receiver(run, maker)
+    time.sleep(1)
+    network.use_queue(1)
+    time.sleep(1)
+    stop(maker)
+    stop(world)
+    try:
+        run.verify()
+    except AssertionError as error:
+        check("feed: " in str(error), f"it has found something else: {error}")
+    else:
+        raise AssertionError("sl_verify has found nothing")
+
+
+def afxdp_without_driver(run, network):
+    """The driver of this interface knows no XDP, so the kernel itself runs the filter."""
+    use_afxdp(run, network)
+    command("ip -n sl_maker link add link cable name over_cable type macvlan")
+    command("ip -n sl_maker link set over_cable up")
+    network.move_address("dev", "over_cable")
+    network.lose_packets()
+    run.settings += BUSY
+    world = run.start_world(20)
+    maker = run.start_maker()
+    time.sleep(5)
+    stop(maker)
+    stop(world)
+    found = run.verify()
+    check(found["trades"] > 0 and found["bypassed"] > 0, "it has not traded with AF_XDP")
+    check(feed_received(run)["receiver"] == 3, "the journal does not say where the filter ran")
+
+
+def afxdp_refuses_zerocopy(run, network):
+    """A virtual cable cannot do that."""
+    use_afxdp(run, network)
+    run.settings += ["live.bind_mode=zerocopy"]
+    check(run.start_maker().wait(timeout=5) == 2, "it has started")
+    check("in mode zerocopy: Operation not supported" in run.output("maker"), "it does not say why")
+
+
+def afxdp_names_transmit_offload(run, network):
+    run.settings += [*BUSY, "live.receiver=afxdp"]
+    world = run.start_world(20)
+    maker = run.start_maker()
+    check(maker.wait(timeout=5) == 2, "it goes on without a feed")
+    check("transmit offload" in run.output("maker"), "it does not say why")
+    stop(world)
+
+
+def afxdp_syscalls(run, network):
+    """The hot path's thread gets the feed without any system call."""
+    use_afxdp(run, network)
+    check("recvmsg" not in hot_thread_syscalls(run, network), "it has read from a UDP socket")
+
+
+def afxdp_overflow(run, network):
+    """The market maker stands still for so long that the kernel runs out of room for the feed. Each packet must still
+    be counted, which sl_verify checks: as received, as dropped or, at the end, as unread."""
+    use_afxdp(run, network)
+    run.settings += BUSY
+    world = run.start_world(20)
+    maker = run.start_maker()
+    time.sleep(2)
+    for seconds in (4, 1):
+        maker.send_signal(signal.SIGSTOP)
+        time.sleep(seconds)
+        # The second time, it ends with a full ring.
+        if seconds == 1:
+            maker.send_signal(signal.SIGTERM)
+        maker.send_signal(signal.SIGCONT)
+        time.sleep(1)
+    check(maker.wait(timeout=5) == 0, f"exit status {maker.returncode}")
+    stop(world)
+    run.verify()
+    feed = feed_received(run)
+    check(feed["dropped"] > 0, "there was always room")
+    check(feed["unread"] > 0, "it has read everything")
+
+
+def afxdp_latency_measurement(run, network):
+    context = latency_measurement(run, network, "--cable", "--set", "live.receiver=afxdp")
+    check(context["afxdp_mode"] == "copy", "the result has the wrong mode")
+    check("virtual" in context["network_card"], "the result has the wrong network card")
+
+
+def afxdp_soak(run, network):
+    use_afxdp(run, network)
+    soak(run, network)
 
 
 def soak(run, network):
     network.lose_packets()
-    run.settings = BUSY
+    run.settings += BUSY
     world = run.start_world(run.soak + 2)
     maker = run.start_maker()
     time.sleep(min(60, run.soak / 2))
@@ -537,7 +866,20 @@ TESTS = {
         clean_shutdown,
         hot_thread_syscalls,
         latency_measurement,
+        afxdp_loopback,
+        afxdp_passes_other_traffic,
+        afxdp_kill_leaves_no_program,
+        afxdp_restart,
+        afxdp_checks_queues,
+        afxdp_notices_a_moved_feed,
+        afxdp_without_driver,
+        afxdp_refuses_zerocopy,
+        afxdp_names_transmit_offload,
+        afxdp_syscalls,
+        afxdp_overflow,
+        afxdp_latency_measurement,
         soak,
+        afxdp_soak,
     )
 }
 
@@ -549,7 +891,7 @@ def main():
     parser.add_argument("--soak", type=int, default=0, metavar="SECONDS")
     parser.add_argument("--tests", nargs="+", choices=TESTS)
     options = parser.parse_args()
-    names = options.tests or [name for name in TESTS if name != "soak" or options.soak]
+    names = options.tests or [name for name in TESTS if "soak" not in name or options.soak]
     results = collections.Counter()
     with tempfile.TemporaryDirectory() as temporary:
         for name in names:
@@ -561,7 +903,7 @@ def main():
                     TESTS[name](run, network)
                     results["ok"] += 1
                     print("    ok", flush=True)
-                except (AssertionError, subprocess.TimeoutExpired) as error:
+                except (AssertionError, TimeoutError, subprocess.TimeoutExpired) as error:
                     results["failed"] += 1
                     print(f"    FAILED: {error}", flush=True)
                     for file in sorted(directory.glob("*.txt")):

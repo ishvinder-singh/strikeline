@@ -71,6 +71,14 @@ bool IsMulticast(const sockaddr_in& address) {
   return IN_MULTICAST(ntohl(address.sin_addr.s_addr));
 }
 
+void Join(const FileDescriptor& socket, const std::string& interface,
+          const sockaddr_in& group) {
+  const ip_mreq membership{.imr_multiaddr = group.sin_addr,
+                           .imr_interface = MakeAddress(interface, 0).sin_addr};
+  SetOption(socket, IPPROTO_IP, IP_ADD_MEMBERSHIP, membership,
+            "the group " + Describe(group));
+}
+
 // As much as the kernel allows. A process with the right to do so may exceed
 // the limit of the system.
 int SetReceiveBuffer(const FileDescriptor& socket, int size) {
@@ -118,12 +126,18 @@ bool UdpSender::Send(std::span<const std::byte> packet) const {
   return sent == static_cast<ssize_t>(packet.size());
 }
 
+FileDescriptor JoinGroup(const std::string& interface,
+                         const sockaddr_in& group) {
+  FileDescriptor socket = MakeSocket(SOCK_DGRAM);
+  if (IsMulticast(group)) Join(socket, interface, group);
+  return socket;
+}
+
 UdpReceiver::UdpReceiver(const std::string& interface,
                          const sockaddr_in& address, TimeNs busy_poll)
     : socket_(MakeSocket(SOCK_DGRAM)) {
   constexpr int kBuffer = 8 << 20;
   constexpr int kOn = 1;
-  const sockaddr_in local = MakeAddress(interface, 0);
   SetOption(socket_, SOL_SOCKET, SO_REUSEADDR, kOn, "SO_REUSEADDR");
   buffer_size_ = SetReceiveBuffer(socket_, kBuffer);
   SetOption(socket_, SOL_SOCKET, SO_RXQ_OVFL, kOn, "the count of drops");
@@ -132,12 +146,7 @@ UdpReceiver::UdpReceiver(const std::string& interface,
               static_cast<int>(busy_poll / kMicrosecond), "busy_poll");
   }
   Bind(socket_, address);
-  if (IsMulticast(address)) {
-    const ip_mreq group{.imr_multiaddr = address.sin_addr,
-                        .imr_interface = local.sin_addr};
-    SetOption(socket_, IPPROTO_IP, IP_ADD_MEMBERSHIP, group,
-              "the group " + Describe(address));
-  }
+  if (IsMulticast(address)) Join(socket_, interface, address);
 }
 
 std::optional<std::span<const std::byte>> UdpReceiver::Receive() {

@@ -25,6 +25,9 @@ void AddLiveKeys(Config& config, LiveConfig& live) {
   config.AddInteger(kLive, "cpu_fit", &live.cpu_fit, -1, kLastCpu);
   config.AddInteger(kLive, "cpu_record", &live.cpu_record, -1, kLastCpu);
   config.AddInteger(kLive, "cpu_world", &live.cpu_world, -1, kLastCpu);
+  config.AddChoice(kLive, "receiver", &live.receiver, {"kernel", "afxdp"});
+  config.AddChoice(kLive, "bind_mode", &live.bind_mode,
+                   {"auto", "copy", "zerocopy"});
   config.AddTime(kLive, "busy_poll", &live.busy_poll, 0, kMillisecond);
   config.AddPath(kLive, "journal", &live.journal);
   config.AddPath(kLive, "wire_log", &live.wire_log);

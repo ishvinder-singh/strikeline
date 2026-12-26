@@ -161,7 +161,15 @@ std::vector<Record> OneOfEach() {
                  Losses{.records = 1,
                         .wire_log_entries = 2,
                         .packets_dropped = 3,
-                        .packets_not_sent = 4})};
+                        .packets_not_sent = 4}),
+      MakeRecord(30, kHotPath,
+                 FeedReceived{.receiver = static_cast<std::uint64_t>(
+                                  ReceiverKind::kAfXdpZeroCopy),
+                              .seen = 16,
+                              .received = 10,
+                              .rejected = 1,
+                              .unread = 2,
+                              .dropped = 3})};
 }
 
 std::vector<std::byte> Write(const std::vector<Record>& records,

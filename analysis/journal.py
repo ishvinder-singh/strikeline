@@ -1,6 +1,6 @@
 """Reads journals. The layouts come from journal_format.json, which the C++ code generates.
 
-  python3 journal.py FILE   prints every record
+python3 journal.py FILE   prints every record
 """
 
 import json
@@ -53,6 +53,22 @@ class Journal:
             name, fields = self._layouts[type]
             values = {field: code.unpack_from(body, offset)[0] for field, code, offset in fields}
             yield Record(time, self._actors[str(actor)], number, name, values)
+
+
+def feed_packets(data):
+    """Yields the number of the stream and the bytes of each packet of the feed in a wire log. src/live/wire_log.h
+    describes the format."""
+    header = struct.Struct(json.loads(FORMAT_FILE.read_text())["header"])
+    place = header.size + header.unpack_from(data)[3]  # the settings
+    entry = struct.Struct("<qIHBB")
+    cell = 64
+    feed_packet = 2
+    while place + entry.size <= len(data):
+        _, _, size, kind, stream = entry.unpack_from(data, place)
+        start = place + entry.size
+        if kind == feed_packet:
+            yield stream, data[start : start + size]
+        place += -(-(entry.size + size) // cell) * cell
 
 
 if __name__ == "__main__":

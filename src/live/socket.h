@@ -37,6 +37,11 @@ class UdpSender {
   FileDescriptor socket_;
 };
 
+// Makes the network bring the packets of a multicast group to this machine, for
+// as long as the result lives. Nothing arrives at the result itself.
+[[nodiscard]] FileDescriptor JoinGroup(const std::string& interface,
+                                       const sockaddr_in& group);
+
 // Receives the packets that are sent to one port, of a multicast group if
 // `address` is one.
 class UdpReceiver {

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -36,6 +37,9 @@ namespace strikeline {
 //   limit         nobody had more messages accepted than allowed, apart from
 //                 heartbeats, which are free
 //   kill_switch   it acted only for the operator
+//   feed          the hot path logged each packet of the future's feed that its
+//                 receiver gave it, and with AF_XDP, the receiver knows what
+//                 became of each packet that the filter in the kernel saw
 //   own_orders    the fit path was not told of orders of others as if they were
 //                 the market maker's, if there was always room to tell it
 class Verifier {
@@ -68,6 +72,7 @@ class Verifier {
     std::int64_t gaps_closed_by_snapshot = 0;
     std::int64_t packets = 0;         // different ones of the future's feed
     std::int64_t only_on_line_b = 0;  // of these
+    std::int64_t bypassed = 0;  // packets that hot paths got through AF_XDP
     std::int64_t logons = 0;
     std::int64_t epochs = 0;
     std::int64_t killed_processes = 0;
@@ -92,6 +97,7 @@ class Verifier {
   void OnQuoteChange(TimeNs now, const QuoteChange& change);
   [[nodiscard]] bool AreQuotes(const OwnOrders& orders) const;
   void OnQuoteSent(TimeNs now, const QuoteSent& quote);
+  void CheckFeed();
   void Fail(const std::string& kind, TimeNs now, const std::string& what);
 
   std::int64_t max_position_;
@@ -115,6 +121,9 @@ class Verifier {
     Position position;
   };
   std::vector<ReportedFill> reported_fills_;
+  // For each process. Nothing if it was killed.
+  std::vector<std::optional<FeedReceived>> received_;
+  std::vector<std::uint64_t> logged_packets_;
   std::set<std::uint32_t> fill_numbers_;
   using BookVersion = std::pair<std::uint32_t, std::uint64_t>;  // epoch, packet
   struct AuditedBook {

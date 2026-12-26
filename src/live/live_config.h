@@ -30,6 +30,12 @@ struct LiveConfig {
   std::int64_t cpu_fit = -1;
   std::int64_t cpu_record = -1;
   std::int64_t cpu_world = -1;
+  // How the hot path receives the future's feed: through the kernel's sockets
+  // or through AF_XDP. The options' feed always comes through sockets.
+  std::string receiver = "kernel";
+  // For AF_XDP: who moves a packet into the memory of the market maker, the
+  // kernel ("copy") or the network card ("zerocopy"). "auto" prefers the card.
+  std::string bind_mode = "auto";
   // How long the kernel polls the network card when a socket is read.
   TimeNs busy_poll = 0;
 

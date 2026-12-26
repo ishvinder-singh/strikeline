@@ -52,6 +52,7 @@ enum class RecordType : std::uint16_t {
   kPacketTiming = 40,
   kReactionTiming = 41,
   kLosses = 42,
+  kFeedReceived = 43,
 };
 
 // NOLINTNEXTLINE(performance-enum-size)
@@ -365,6 +366,28 @@ struct ReactionTiming {
   std::uint32_t last_request = 0;  // the number of that message
   std::uint32_t messages = 0;
   std::uint32_t zero = 0;
+};
+
+enum class ReceiverKind : std::uint8_t {
+  kKernelSockets = 0,
+  kAfXdpCopy = 1,  // the kernel copies each packet
+  kAfXdpZeroCopy = 2,
+  // Also with a copy, and the kernel runs the filter, because the driver of the
+  // network card cannot.
+  kAfXdpGeneric = 3,
+};
+
+// How the hot path has received the packets of the future's feed. With AF_XDP,
+// `seen` should be the sum of the four numbers after it. It is higher if
+// packets came to another queue of the network card than the first.
+struct FeedReceived {
+  static constexpr RecordType kType = RecordType::kFeedReceived;
+  std::uint64_t receiver = 0;  // ReceiverKind
+  std::uint64_t seen = 0;      // by the filter, on all queues
+  std::uint64_t received = 0;  // by the hot path
+  std::uint64_t rejected = 0;  // because they were damaged
+  std::uint64_t unread = 0;    // at the end
+  std::uint64_t dropped = 0;   // by the kernel, for lack of room
 };
 
 // The last record of a process that has ended in order.

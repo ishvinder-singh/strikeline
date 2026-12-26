@@ -1,11 +1,15 @@
 """Measures how fast the market maker reacts, with both programs on this machine. Needs Linux.
 
-  python3 latency.py BUILD_DIR --cpus HOT,FIT,RECORD,WORLD [--runs 5] [--seconds 42] [--set KEY=VALUE]... --output FILE
+  python3 latency.py BUILD_DIR --cpus HOT,FIT,RECORD,WORLD [--runs 5] [--seconds 42] [--set KEY=VALUE]... [--cable]
+    --output FILE
 
+With --cable, the programs run in two network namespaces that a virtual cable connects, which needs root. AF_XDP
+(--set live.receiver=afxdp) needs that, because the loopback interface never finishes checksums.
 All latencies are with order entry over kernel TCP. Uses only the standard library.
 """
 
 import argparse
+import contextlib
 import json
 import platform
 import random
@@ -16,11 +20,13 @@ import tempfile
 import time
 from pathlib import Path
 
+import cable
 from journal import Journal
 from results import calculate
 
 ROOT = Path(__file__).resolve().parent.parent
 MAKER = 1
+AFXDP_MODES = ["none, kernel sockets", "copy", "zero-copy", "copy, filter in the kernel"]  # ReceiverKind
 MOVE_INTERVAL_US = 2_000
 LATEST_SEND = 10_000  # nanoseconds: with a larger p99 of the lateness, a run does not count
 PERCENTILES = (50, 90, 99, 99.9, 100)
@@ -46,8 +52,16 @@ def run(build, directory, options, seed):
                 f"live.cpu_world={world}", *options.set]  # fmt: skip
     processes = {}
     for program in ("world", "maker"):
-        own = [*settings, f"live.journal={directory / program}.slj"]
-        words = [str(build / f"apps/sl_{program}"), str(ROOT / "scenarios/latency.ini")]
+        own = [
+            *settings,
+            f"live.journal={directory / program}.slj",
+            *(cable.settings(program) if options.cable else []),
+        ]
+        words = [
+            *(cable.inside(program) if options.cable else []),
+            str(build / f"apps/sl_{program}"),
+            str(ROOT / "scenarios/latency.ini"),
+        ]
         words += [word for setting in own for word in ("--set", setting)]
         processes[program] = subprocess.Popen(words, stdout=subprocess.DEVNULL)
         time.sleep(0.2)
@@ -76,7 +90,8 @@ def measure(world, maker):
             handled[fields["seq"]] = record.time
         elif record.name == "Losses":
             losses["world"] = fields
-    samples = {name: [] for name in ("priced", "first_sent", "reaction", "round_trip")}
+    # "outside" is the part of the round trip that the market maker does not see: both kernels and the network.
+    samples = {name: [] for name in ("priced", "first_sent", "reaction", "round_trip", "outside")}
     messages = unprotected = 0
     for record in maker:
         fields = record.fields
@@ -85,11 +100,14 @@ def measure(world, maker):
             samples["first_sent"].append(fields["first_sent"])
             samples["reaction"].append(fields["last_sent"])
             samples["round_trip"].append(handled[fields["last_request"]] - sent[fields["packet"]])
+            samples["outside"].append(samples["round_trip"][-1] - fields["last_sent"])
             messages += fields["messages"]
         elif record.name == "PolicyRun":
             unprotected += fields["urgent"] > 0 and fields["messages"] == 0
         elif record.name == "Losses":
             losses["maker"] = fields
+        elif record.name == "FeedReceived":
+            afxdp_mode = AFXDP_MODES[fields["receiver"]]
     exchange = calculate(world)
     result = {name: percentiles(values) for name, values in samples.items()}
     result["time_to_safe"] = {"50": exchange["median_episode"], "99": exchange["p99_episode"],
@@ -100,6 +118,7 @@ def measure(world, maker):
         "protective_messages": messages,
         "unprotected_moves": unprotected,
         "losses": losses,
+        "afxdp_mode": afxdp_mode,
     }, samples
 
 
@@ -134,8 +153,7 @@ def context(build, options):
         "sanitizer": cached("SL_SANITIZE") or "none",
         "cpu": cpu[1] if cpu else "unknown",
         "kernel": platform.release(),
-        "network_card": "none, loopback interface",
-        "afxdp_mode": "none, kernel sockets",
+        "network_card": "none, virtual cable (veth)" if options.cable else "none, loopback interface",
         "isolated_cpus": read("/sys/devices/system/cpu/isolated") or "none",
         "frequency_governor": read(f"/sys/devices/system/cpu/cpu{hot}/cpufreq/scaling_governor"),
         "hyper_threading": read("/sys/devices/system/cpu/smt/active"),
@@ -151,14 +169,26 @@ def main():
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--seconds", type=int, default=42)
     parser.add_argument("--set", action="append", default=[])
+    parser.add_argument("--cable", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     options = parser.parse_args()
 
+    with cable.Cable() if options.cable else contextlib.nullcontext() as network:
+        if network:
+            network.finish_checksums()
+        summary = measure_runs(options)
+    options.output.parent.mkdir(parents=True, exist_ok=True)
+    options.output.write_text(json.dumps(summary, indent=2) + "\n")
+    print(json.dumps(summary["all_runs"], indent=2))
+
+
+def measure_runs(options):
     runs, together = [], {}
     for seed in range(1, options.runs + 1):
         with tempfile.TemporaryDirectory() as directory:
             world, maker = run(options.build, Path(directory), options, seed)
         result, samples = measure(world, maker)
+        afxdp_mode = result.pop("afxdp_mode")
         result["valid"] = result["lateness"]["99"] <= LATEST_SEND
         runs.append(result)
         for name, values in samples.items():
@@ -166,15 +196,13 @@ def main():
         print(f"run {seed}: valid {result['valid']}, lateness p99 {result['lateness']['99']} ns,",
               f"reaction {result['reaction']}, round trip {result['round_trip']},",
               f"unprotected {result['unprotected_moves']}")  # fmt: skip
-    summary = {
-        "context": {"commit": world.commit, "config": world.config} | context(options.build, options),
+    origin = {"commit": world.commit, "config": maker.config, "afxdp_mode": afxdp_mode}
+    return {
+        "context": origin | context(options.build, options),
         "all_runs": {name: percentiles(values) for name, values in together.items()},
         "protective_messages": sum(result["protective_messages"] for result in runs),
         "runs": runs,
     }
-    options.output.parent.mkdir(parents=True, exist_ok=True)
-    options.output.write_text(json.dumps(summary, indent=2) + "\n")
-    print(json.dumps(summary["all_runs"], indent=2))
 
 
 if __name__ == "__main__":

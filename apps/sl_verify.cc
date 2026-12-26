@@ -150,6 +150,7 @@ int Main(std::span<char* const> arguments) {
       {"gaps_closed_by_snapshot", counts.gaps_closed_by_snapshot},
       {"packets", counts.packets},
       {"only_on_line_b", counts.only_on_line_b},
+      {"bypassed", counts.bypassed},
       {"logons", counts.logons},
       {"epochs", counts.epochs},
       {"killed_processes", counts.killed_processes},

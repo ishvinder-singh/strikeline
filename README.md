@@ -28,6 +28,8 @@ number of messages, and how fast a C++ system can do it.
   run can be repeated bit for bit.
 - The live programs for Linux. The exchange and the market maker run as two processes that talk over UDP multicast and
   TCP, with the same code as in the simulator. A third program checks afterwards what they have recorded.
+- AF_XDP, which bypasses the kernel network stack for receiving the future's market data. The options' market data and the
+  orders still go through the kernel.
 
 ## Results
 
@@ -106,6 +108,8 @@ CMake 3.28, Ninja, Python 3.10 and a C++20 compiler:
 cmake --preset release && cmake --build --preset release && ctest --preset release
 ```
 
+On Linux, it also needs Clang, which compiles the filter for AF_XDP, and the packages `libbpf-dev` and `libxdp-dev`.
+
 ## Simulate
 
 ```
@@ -169,9 +173,28 @@ volatility fit.
 With `--set live.state_file=FILE`, the exchange still knows its fills after a restart. Without it, a market maker that was
 connected before the restart stops, because the exchange has forgotten its fills and numbers everything from 1 again.
 
+### Around the kernel's network stack
+
+With `--set live.receiver=afxdp`, `sl_maker` receives the future's feed through AF_XDP. A
+[filter](bpf/feed_filter.bpf.c) in the network driver recognises these packets by their IP address and port, and puts them
+into memory that the market maker shares with the kernel. The hot path then receives the feed without any system call. It
+checks the headers, lengths and checksums itself, because the kernel no longer does. The options' feed and the orders
+still go through the kernel.
+
+This needs root and a network interface other than loopback, which never finishes its checksums. On a network card with
+several receive queues, `scripts/steer_feed.sh` first has to direct the feed to queue 0. The market maker checks that when
+it starts, so the exchange must already be running. The script also stops the card from hiding VLANs from the filter,
+which would otherwise take their packets for the feed. `live.bind_mode` says whether the network card may write into the
+shared memory itself or the kernel copies each packet. I have only run AF_XDP over virtual cables, which need the copy, so
+I have tried neither the script nor the mode without a copy.
+
+### Tests
+
 `tests/e2e/run.sh` runs both programs in two network namespaces, joined by a virtual cable. The tests lose, repeat and
 reorder packets, cut the cable for 11 s, fill the disk, kill either program with `kill -9` and start it again, and count
-the system calls. They need root:
+the system calls. With AF_XDP, they also compare each packet that the exchange sent with the log of the hot path, and
+check that other ports, other addresses, fragments, packets with IP options and TCP still reach the kernel, and that no
+filter remains after a `kill -9`. They need root:
 
 ```
 docker run --rm --privileged -v "$PWD:/source:ro" strikeline-dev tests/e2e/run.sh

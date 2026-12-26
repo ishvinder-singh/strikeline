@@ -35,6 +35,7 @@ sl_test(protocol_test LINKS sl_protocol SOURCES protocol/codec_test.cc protocol/
 
 sl_test(book_test LINKS sl_book SOURCES book/order_book_test.cc)
 sl_test(journal_test LINKS sl_journal SOURCES journal/journal_test.cc)
+sl_test(ethernet_test LINKS sl_bypass SOURCES bypass/ethernet_test.cc)
 
 # What several test programs share.
 add_library(sl_test_tools STATIC

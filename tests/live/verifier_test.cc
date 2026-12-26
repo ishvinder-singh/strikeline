@@ -18,6 +18,7 @@
 #include "base/types.h"
 #include "journal/journal.h"
 #include "journal/records.h"
+#include "live/wire_log.h"
 #include "protocol/order_messages.h"
 #include "sim/faults.h"
 #include "sim/sim_config.h"
@@ -151,6 +152,47 @@ TEST(Verifier, AcceptsOwnOrdersAfterTheEndOfTheJournal) {
     return record.type != RecordType::kQuoteChange || record.time < 4 * kSecond;
   });
   EXPECT_THAT(verifier.errors(), Not(Contains(StartsWith("own_orders"))));
+}
+
+// The receiver, the hot path's log and the filter in the kernel each count the
+// packets of the future's feed.
+TEST(Verifier, ComparesTheCountsOfTheFeed) {
+  RecordedRun run = Simulate();
+  std::uint64_t packets = 0;
+  WireLogReader log(run.log);
+  while (const auto entry = log.Next())
+    if (entry->header.kind == WireKind::kFeedPacket) ++packets;
+  ASSERT_GT(packets, 1'000u);
+
+  const auto errors_with = [&](const FeedReceived& feed) {
+    Record last = run.records.back();
+    for (const Record& record : run.records)
+      if (record.actor == Actor::kHotPath) last = record;
+    RecordedRun complete = run;
+    complete.records.push_back(MakeRecord(last.time, Actor::kHotPath, feed));
+    complete.records.back().number = last.number + 1;
+    return Verify(complete, [](Record&) { return true; }).errors();
+  };
+  const FeedReceived good{
+      .receiver = static_cast<std::uint64_t>(ReceiverKind::kAfXdpCopy),
+      .seen = packets + 10,
+      .received = packets,
+      .rejected = 1,
+      .unread = 2,
+      .dropped = 7};
+  EXPECT_THAT(errors_with(good), IsEmpty());
+  FeedReceived lost = good;
+  ++lost.seen;
+  EXPECT_THAT(errors_with(lost), Contains(StartsWith("feed")));
+  FeedReceived not_logged = good;
+  ++not_logged.seen;
+  ++not_logged.received;
+  EXPECT_THAT(errors_with(not_logged), Contains(StartsWith("feed")));
+
+  // Without a filter, nobody has seen anything.
+  EXPECT_THAT(errors_with({.received = packets}), IsEmpty());
+  EXPECT_THAT(errors_with({.received = packets - 1}),
+              Contains(StartsWith("feed")));
 }
 
 TEST(Verifier, NoticesEveryKindOfError) {

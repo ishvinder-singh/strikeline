@@ -168,6 +168,10 @@ constexpr std::array kReactionTiming = {
 constexpr std::array kLosses = {
     SL_FIELD(Losses, records), SL_FIELD(Losses, wire_log_entries),
     SL_FIELD(Losses, packets_dropped), SL_FIELD(Losses, packets_not_sent)};
+constexpr std::array kFeedReceived = {
+    SL_FIELD(FeedReceived, receiver), SL_FIELD(FeedReceived, seen),
+    SL_FIELD(FeedReceived, received), SL_FIELD(FeedReceived, rejected),
+    SL_FIELD(FeedReceived, unread),   SL_FIELD(FeedReceived, dropped)};
 #undef SL_FIELD
 
 template <class Body>
@@ -206,7 +210,8 @@ constexpr std::array kLayouts = {
     LayoutOf<CurveAccepted>("CurveAccepted", kCurveAccepted),
     LayoutOf<PacketTiming>("PacketTiming", kPacketTiming),
     LayoutOf<ReactionTiming>("ReactionTiming", kReactionTiming),
-    LayoutOf<Losses>("Losses", kLosses)};
+    LayoutOf<Losses>("Losses", kLosses),
+    LayoutOf<FeedReceived>("FeedReceived", kFeedReceived)};
 
 // Whether the fields cover the record from its first byte to its last: none is
 // missing here, and the compiler has added no padding.
