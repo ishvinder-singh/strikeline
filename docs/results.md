@@ -4,8 +4,9 @@ All results so far come from the simulator. The speed of the live programs is no
 are assumptions: the market maker needs 1 µs for an event, 5 µs to price all options and 1 µs for each message. The price
 moves are random numbers, except in [one experiment](#does-it-matter-with-real-prices).
 
-**The random market is turbulent.** Its moves amount to a volatility of 95% per year, also because 3% of them are four times as
-large as usual. The 20 minutes of SPY in that experiment had 11%.
+**The random market is turbulent.** Its moves amount to a volatility of 95% per year (252 days of 6.5 hours), also because 3% of
+them are four times as large as usual. The options are priced with 18 to 20%, so a run shows a stressful minute and not an
+average one. The 20 minutes of SPY in that experiment had 11%.
 
 I decided what I expected before the first run of each experiment. For experiments 1, 2 and 5 it comes from a plan that is
 older than the code and is not in this repository. The scripts in `analysis/` contain it.
