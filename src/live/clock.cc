@@ -6,7 +6,6 @@
 #include <cpuid.h>
 #include <x86intrin.h>
 
-#include <algorithm>
 #include <cstdint>
 #include <limits>
 #endif
