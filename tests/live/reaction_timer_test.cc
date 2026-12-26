@@ -32,11 +32,15 @@ TEST(ReactionTimer, MeasuresUntilTheLastUrgentMessage) {
   const Record run = PolicyRunWith(10, 3);
   EXPECT_FALSE(timer.WantsTimeOf(run));
   timer.OnRecord(run, 0);
-  EXPECT_TRUE(timer.WantsTimeOfMessage());
-  timer.OnSent(kArrival + 200, 41);
-  timer.OnSent(kArrival + 300, 42);
-  EXPECT_FALSE(timer.WantsTimeOfMessage());
-  timer.OnSent(kArrival + 400, 43);
+  EXPECT_FALSE(timer.WantsTimeOfCall());
+  timer.OnMessage(41);
+  EXPECT_TRUE(timer.WantsTimeOfCall());
+  timer.OnSent(kArrival + 200);
+  timer.OnMessage(42);
+  timer.OnSent(kArrival + 300);
+  timer.OnMessage(43);
+  EXPECT_FALSE(timer.WantsTimeOfCall());
+  timer.OnSent(kArrival + 400);
 
   const auto timing = timer.Finish();
   if (!timing) FAIL() << "nothing measured";
@@ -48,13 +52,30 @@ TEST(ReactionTimer, MeasuresUntilTheLastUrgentMessage) {
   EXPECT_EQ(timing->messages, 2u);
 }
 
+TEST(ReactionTimer, OneCallMaySendAllMessages) {
+  ReactionTimer timer(8);
+  timer.OnPacket(kArrival);
+  timer.OnRecord(PricedRecord(), kArrival + 100);
+  timer.OnRecord(PolicyRunWith(10, 3), 0);
+  for (const std::uint32_t request : {41u, 42u, 43u}) timer.OnMessage(request);
+  timer.OnSent(kArrival + 250);
+
+  const auto timing = timer.Finish();
+  if (!timing) FAIL() << "nothing measured";
+  EXPECT_EQ(timing->first_sent, 250u);
+  EXPECT_EQ(timing->last_sent, 250u);
+  EXPECT_EQ(timing->last_request, 42u);
+  EXPECT_EQ(timing->messages, 2u);
+}
+
 TEST(ReactionTimer, OneDeletionProtectsAll) {
   ReactionTimer timer(8);
   timer.OnPacket(kArrival);
   timer.OnRecord(PricedRecord(), kArrival + 100);
   timer.OnRecord(PolicyRunWith(20, 1, 1), 0);
-  timer.OnSent(kArrival + 150, 7);
-  EXPECT_FALSE(timer.WantsTimeOfMessage());
+  timer.OnMessage(7);
+  timer.OnSent(kArrival + 150);
+  EXPECT_FALSE(timer.WantsTimeOfCall());
   EXPECT_EQ(timer.Finish().value_or(ReactionTiming{}).messages, 1u);
 }
 
@@ -64,7 +85,8 @@ TEST(ReactionTimer, IsSilentWithoutAProtectiveMessage) {
   timer.OnPacket(kArrival);
   timer.OnRecord(PricedRecord(), kArrival + 100);
   timer.OnRecord(PolicyRunWith(0, 2), 0);
-  timer.OnSent(kArrival + 200, 1);
+  timer.OnMessage(1);
+  timer.OnSent(kArrival + 200);
   EXPECT_FALSE(timer.Finish());
   // The limit allowed no message.
   timer.OnPacket(kArrival);
@@ -73,9 +95,10 @@ TEST(ReactionTimer, IsSilentWithoutAProtectiveMessage) {
   EXPECT_FALSE(timer.Finish());
   // A timer let the policy run, and not a packet.
   timer.OnRecord(PolicyRunWith(5, 1), 0);
-  timer.OnSent(kArrival + 200, 2);
+  timer.OnMessage(2);
+  timer.OnSent(kArrival + 200);
   timer.OnPacket(kArrival + 1'000);
-  EXPECT_FALSE(timer.WantsTimeOfMessage());
+  EXPECT_FALSE(timer.WantsTimeOfCall());
   EXPECT_FALSE(timer.Finish());
 }
 

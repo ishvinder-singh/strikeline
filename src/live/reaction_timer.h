@@ -29,7 +29,7 @@ class ReactionTimer {
   [[nodiscard]] static bool WantsTimeOf(const Record& record) {
     return record.type == RecordType::kRepriced;
   }
-  [[nodiscard]] bool WantsTimeOfMessage() const { return urgent_messages_ > 0; }
+  [[nodiscard]] bool WantsTimeOfCall() const { return has_unsent_; }
 
   void OnRecord(const Record& record, TimeNs time) {
     if (record.type == RecordType::kRepriced) {
@@ -45,14 +45,20 @@ class ReactionTimer {
       urgent_messages_ = run.urgent > 0 ? std::min(needed, run.messages) : 0;
     }
   }
-  // The call that sent a message has returned.
-  void OnSent(TimeNs time, std::uint32_t request) {
+  // The next call will send this message.
+  void OnMessage(std::uint32_t request) {
     if (urgent_messages_ == 0) return;
     --urgent_messages_;
-    if (timing_.messages == 0) timing_.first_sent = Since(time);
-    timing_.last_sent = Since(time);
+    has_unsent_ = true;
     timing_.last_request = request;
     ++timing_.messages;
+  }
+  // The call that sent all messages so far has returned.
+  void OnSent(TimeNs time) {
+    if (!has_unsent_) return;
+    has_unsent_ = false;
+    timing_.last_sent = Since(time);
+    if (timing_.first_sent == 0) timing_.first_sent = timing_.last_sent;
   }
 
   // At the end of the event. Nothing if the market maker did not have to
@@ -70,7 +76,8 @@ class ReactionTimer {
   }
 
   std::uint32_t entries_per_message_;
-  std::uint32_t urgent_messages_ = 0;  // still to be sent
+  std::uint32_t urgent_messages_ = 0;  // still to come
+  bool has_unsent_ = false;            // urgent ones, for the next call
   TimeNs now_ = 0;                     // of the event
   ReactionTiming timing_;
 };
