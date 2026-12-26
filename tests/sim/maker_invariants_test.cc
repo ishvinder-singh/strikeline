@@ -34,9 +34,9 @@ TEST(MakerInvariants, RecoveryAllowsForProtection) {
   input.config.maker.protection_volume = 60;
   input.config.world.max_quote_entries = 59;
   input.config.world.throttle_limit = 10;
-  input.config.world.move_rate = 40;
+  input.config.world.move_rate = 20;
   input.config.world.duration = 10 * kSecond;
-  input.config.world.seed = 15;
+  input.config.world.seed = 20;
   // At the start, all messages are still available. A lost snapshot does no
   // damage, but the check begins again.
   input.faults.push_back(
@@ -77,6 +77,19 @@ TEST(MakerInvariants, RecoveryAllowsForHedges) {
 // per second are allowed. So the market maker is never done.
 TEST(MakerInvariants, RecoveryAllowsForABusyMarket) {
   EXPECT_EQ(ViolationOf(929), "");
+}
+
+// The market maker spends all 25 messages per second, and still has less than
+// three quarters of its quotes for two seconds.
+TEST(MakerInvariants, RecoveryAllowsForTooManyMoves) {
+  const SimInput input = ReadScenario(
+      SL_SOURCE_DIR "/scenarios/base.ini",
+      {"world.move_rate=30", "world.sniper_limit=20", "world.seed=29",
+       "world.duration=30s", "maker.policy=delete_requote"});
+  MakerClient client(input.config);
+  Simulator simulator(input, client);
+  simulator.Run();
+  EXPECT_EQ(simulator.violation().value_or(Violation{}).what, "");
 }
 
 // With a volatility that is too low or too high, many quotes would trade at

@@ -28,6 +28,11 @@
 namespace strikeline {
 namespace {
 
+// Up to so many moves per second, the messages can suffice for most quotes. If
+// the future moves more often, a policy may spend all of them and still have
+// more quotes to replace.
+constexpr double kMostMoves = 20;
+
 bool IsPrice(Price price) {
   return price.units() > 0 && price.units() % TickOf(Product::kOptions) == 0;
 }
@@ -54,7 +59,8 @@ MakerInvariants::MakerInvariants(const SimConfig& config)
       max_position_(config.maker.max_position),
       has_messages_to_spare_(
           static_cast<std::size_t>(config.world.throttle_limit) >=
-          2 * ((option_count_ + max_entries_ - 1) / max_entries_)),
+              2 * ((option_count_ + max_entries_ - 1) / max_entries_) &&
+          config.world.move_rate <= kMostMoves),
       has_allowance_(config.maker.jitter_allowance > 0 ||
                      config.delay_jitter == 0),
       has_wrong_prices_(config.maker.vol_source == "fixed"),
