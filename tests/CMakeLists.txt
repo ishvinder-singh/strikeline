@@ -115,6 +115,8 @@ if(NOT EMSCRIPTEN)
     ${PROJECT_SOURCE_DIR}/scripts/decode_protocol.py --record $<TARGET_FILE:sim_test>)
   add_test(NAME script.python_reads_journal COMMAND Python3::Interpreter
     ${PROJECT_SOURCE_DIR}/scripts/check_journal_reader.py $<TARGET_FILE:journal_test>)
+  add_test(NAME script.moves_of_a_stock COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_moves.py
+    $<TARGET_FILE:sl_sim_app>)
   add_test(NAME script.metrics_agree COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_results.py
     $<TARGET_FILE:sl_sim_app>)
   option(SL_BENCH "Also check the speed, on a quiet machine and with a release build" OFF)
