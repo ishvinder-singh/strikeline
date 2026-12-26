@@ -16,15 +16,15 @@ Expected before the first run:
 Writes results/xp6.csv and results/xp6.md.
 """
 
+import configparser
 import json
 import tempfile
 from pathlib import Path
 
 import numpy as np
-from experiment import RESULTS, build, in_parallel, simulate, write_csv
+from experiment import RESULTS, ROOT, build, in_parallel, simulate, write_csv
 from latency import write_moves
 
-SCENARIO = "scenarios/latency.ini"
 SECONDS = 42
 VERSIONS = {"before the optimisations": "latency_before", "now": "latency"}
 PERCENTILES = {"median_episode": "50", "p99_episode": "99", "longest_episode": "100"}
@@ -49,12 +49,19 @@ def costs(live):
     return {name: f"{round(value)}ns" for name, value in found.items()}
 
 
+def scenario():
+    """scenarios/latency.ini without the section that only the live programs know."""
+    config = configparser.ConfigParser()
+    config.read(ROOT / "scenarios/latency.ini")
+    return {f"{name}.{key}": value for name in ("world", "exchange", "maker") for key, value in config[name].items()}
+
+
 def run(settings, seed):
     with tempfile.TemporaryDirectory() as directory:
         moves = Path(directory) / "moves.csv"
         write_moves(moves, SECONDS, seed)
-        settings = settings | {"world.moves_file": moves, "world.duration": f"{SECONDS}s"}
-        return simulate(settings, (seed, seed), SCENARIO)[0]
+        settings = scenario() | settings | {"world.moves_file": moves, "world.duration": f"{SECONDS}s"}
+        return simulate(settings, (seed, seed))[0]
 
 
 def main():
