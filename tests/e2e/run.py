@@ -54,6 +54,9 @@ class Network:
             command(f"ip -n {name} addr add {address}/24 dev cable")
             command(f"ip -n {name} link set cable up")
             command(f"ip -n {name} link set lo up")
+        # On a busy machine, acknowledgements can be late. Then the usual buffer fills up, and the market maker begins a
+        # new connection. That is right, but here it would happen by chance.
+        self.limit_send_buffer(4 << 20)
         return self
 
     def __exit__(self, *_):
@@ -81,6 +84,7 @@ class Network:
             command(f"tc -n {name} qdisc del dev cable root")
 
     def limit_send_buffer(self, size):
+        """That of the market maker's connections."""
         words = f"ip netns exec sl_maker sysctl -qw net.ipv4.tcp_wmem=4096\t{size}\t{size}"
         subprocess.run(words.split(" "), check=True)
 
@@ -352,8 +356,8 @@ def full_disk(run, network):
 
 
 def world_forgets(run, network):
-    """Without a state file, a new exchange numbers its fills and packets from 1. The market maker would take them for old
-    ones, so it must not trade there, whether it has fills or not."""
+    """Without a state file, a new exchange numbers its fills and packets from 1. The market maker would take them for
+    old ones, so it must not trade there, whether it has fills or not."""
     run.settings = BUSY
     for flow in (["world.taker_rate=0", "world.snipers=0"], []):
         world = run.start_world(20, "live.state_file=", *flow)
@@ -391,9 +395,10 @@ def network_outage(run, network):
 
 
 def slow_network(run, network):
-    """An answer takes longer than the time between two attempts to connect."""
+    """An answer takes longer than the time between two attempts to connect. It also takes longer than the market maker
+    waits at its end. So it does not trade here, because it might miss the last fills."""
     network.delay(60)
-    world = run.start_world(10)
+    world = run.start_world(10, "world.taker_rate=0", "world.snipers=0")
     maker = run.start_maker()
     time.sleep(6)
     stop(maker)
