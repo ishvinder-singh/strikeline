@@ -191,8 +191,8 @@ void Quoter::FindChanges(const Situation& situation) {
 std::uint64_t Quoter::KeyOf(const Change& change, std::size_t index) {
   if (change.reason == Reason::kLosesMoney) {
     // Of two negative numbers, the lower one has the larger bits. The index
-    // takes the place of the last ones, so edges that differ by less than a
-    // trillionth count as equal. The first bit is 0.
+    // takes the place of the last ten, so edges that differ only there count as
+    // equal. The first bit is 0.
     return (~std::bit_cast<std::uint64_t>(change.edge) & ~kIndexMask) | index;
   }
   const std::uint64_t nearness = std::numeric_limits<std::uint32_t>::max() -
