@@ -7,6 +7,11 @@ A market maker keeps hundreds of quotes in the market. When the price moves, man
 traders hit them. The exchange limits how many messages the maker may send. This project asks how to spend a limited
 number of messages, and how fast a C++ system can do it.
 
+![The viewer with 198 options, the messages available, the volatility curves and the results so far](docs/viewer.png)
+
+The viewer, 3.12 s into a simulated run. The future has just risen. A sniper has bought at one of the old prices (white),
+other quotes are stale too (orange), and a message that replaces those of eight options is under way (green).
+
 **Status:** under construction. Done so far:
 
 - The base library. Its maths functions and random numbers gave the same bits on every platform tested (macOS, Linux on
@@ -223,3 +228,7 @@ docker run --rm -v "$PWD:/source:ro" strikeline-dev scripts/ci.sh g++-14 release
 exchange: which of continuous matching, a speed bump and batch auctions protects the market maker best. It has one asset,
 constant latencies and no limit on messages. This project asks what the market maker should do: with hundreds of options,
 too few messages, lossy data and a volatility that it has to find itself. It also runs live, over a network.
+
+## Licence
+
+[MIT](LICENSE). The viewer includes Dear ImGui, ImPlot and GLFW, which have their own licences.
