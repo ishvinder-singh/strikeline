@@ -97,6 +97,13 @@ class Quoter {
     double loss = 0;  // edge times quantity, positive
     QuoteEntry entry;
   };
+  // What decides on the order of a change. Sorting these moves less memory than
+  // sorting the changes.
+  struct Rank {
+    double value = 0;  // the lowest first, among those with the same reason
+    std::uint32_t index = 0;  // among the changes, which ascend by instrument
+    Reason reason{};
+  };
   struct Rejection {
     Price price = {};
     TimeNs until = 0;
@@ -141,7 +148,9 @@ class Quoter {
   std::uint32_t messages_to_start_;
 
   QuotePlan plan_;
-  std::vector<Change> changes_;      // that would be made with enough messages
+  std::vector<Change> changes_;  // that would be made with enough messages
+  std::vector<Rank> ranks_;
+  std::vector<Change> sorted_;
   double stuck_loss_ = 0;            // of losing quotes that cannot change now
   std::vector<QuoteEntry> entries_;  // of the plan
   std::vector<Rejection> rejections_;  // for each side
