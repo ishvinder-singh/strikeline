@@ -5,8 +5,9 @@ simulator's costs are assumptions: the market maker needs 1 µs for an event, 5 
 moves are random numbers, except in [one experiment](#does-it-matter-with-real-prices).
 
 **The random market is turbulent.** Its moves amount to a volatility of 95% per year (252 days of 6.5 hours), also because 3% of
-them are four times as large as usual. The options are priced with 18 to 20%, so a run shows a stressful minute and not an
-average one. The 20 minutes of SPY in that experiment had 11%.
+them are four times as large as usual. The 20 minutes of SPY in that experiment had 11%. The options count time around the
+clock, on 365 days. In that time, the future moves with 220%, and the options are priced with 18 to 20%. So a run shows a
+stressful minute and not an average one.
 
 I decided what I expected before the first run of each experiment. For experiments 1, 2 and 5 it comes from a plan that is
 older than the code and is not in this repository. The scripts in `analysis/` contain it.

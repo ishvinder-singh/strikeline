@@ -121,7 +121,7 @@ knows every quote that may rest at the exchange. Failing runs can be shortened t
   allow. They do not react to changes of the volatility.
 - Interest rates are 0, the options are European, and their time to expiry stands still during a run.
 - The future moves at random times by random amounts, and 3% of the moves are four times as large as usual. All of it is
-  invented, not fitted to a real market. The future moves about five times as much as the volatility in the options' prices
-  implies.
+  invented, not fitted to a real market. The future moves about eleven times as much as the volatility in the options'
+  prices implies.
 - The future always has a bid and an ask, one tick apart, for 100 contracts each. After a trade they are filled up again.
 - The formats are not those of a real exchange, although the ideas come from Eurex T7.
