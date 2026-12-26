@@ -4,7 +4,7 @@
     { "name": "base", "hidden": true, "generator": "Ninja", "binaryDir": "${sourceDir}/build/${presetName}" },
     { "name": "debug", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" } },
     { "name": "release", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } },
-    { "name": "latency", "inherits": "release", "cacheVariables": { "CMAKE_CXX_FLAGS": "-march=x86-64-v3" } },
+    { "name": "latency", "inherits": "release", "cacheVariables": { "CMAKE_CXX_FLAGS": "-march=x86-64-v3", "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON" } },
     { "name": "asan", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "SL_SANITIZE": "address" } },
     { "name": "tsan", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "SL_SANITIZE": "thread" } },
     { "name": "fuzz", "inherits": "asan", "cacheVariables": { "SL_FUZZ": "ON" } }

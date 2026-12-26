@@ -146,10 +146,13 @@ def context(build, options):
     compiler = subprocess.run([cached("CMAKE_CXX_COMPILER"), "--version"], capture_output=True, text=True, check=True)
     cpu = re.search(r"^(?:model name|Model name)\s*:\s*(.*)$", read("/proc/cpuinfo"), re.MULTILINE)
     hot = options.cpus.split(",")[0]
+    flags = [cached(f"CMAKE_{name}") for name in ("BUILD_TYPE", "CXX_FLAGS", "CXX_FLAGS_RELEASE")]
+    if cached("CMAKE_INTERPROCEDURAL_OPTIMIZATION") == "ON":
+        flags.append("-flto")
     return {
         "machine": platform.machine(),
         "compiler": compiler.stdout.splitlines()[0],
-        "flags": " ".join(cached(f"CMAKE_{name}") for name in ("BUILD_TYPE", "CXX_FLAGS", "CXX_FLAGS_RELEASE")),
+        "flags": " ".join(flags),
         "sanitizer": cached("SL_SANITIZE") or "none",
         "cpu": cpu[1] if cpu else "unknown",
         "kernel": platform.release(),
