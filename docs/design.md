@@ -49,8 +49,8 @@ A replaced quote can still trade until the exchange has processed the change, an
 the market. So `OrderState` keeps, for each side of an option, the last quote that the exchange has confirmed and
 every change on its way. The position limit counts all of them, as if each had already traded.
 
-After a lost connection, the market maker names the last fill it knows, and the exchange sends the later ones again. It
-quotes only after all of them have arrived.
+After a lost connection, the market maker names the last fill it knows, and the exchange sends the later ones again. Only
+when all of them have arrived does the market maker quote.
 
 ### The message limit
 

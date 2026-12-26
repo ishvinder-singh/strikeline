@@ -1,8 +1,11 @@
 # Results
 
 All results so far come from the simulator. The speed of the live programs is not measured yet, so the simulator's costs
-are assumptions: the market maker needs 1 µs for an event, 5 µs to price all options and 1 µs for each message. All price
-moves are random numbers, not recorded ones.
+are assumptions: the market maker needs 1 µs for an event, 5 µs to price all options and 1 µs for each message. The price
+moves are random numbers, except in [one experiment](#does-it-matter-with-real-prices).
+
+**The random market is turbulent.** Its moves amount to a volatility of 77% per year. The 20 minutes of SPY in that
+experiment had 11%.
 
 I wrote down what I expected before the first run of each experiment. The scripts in `analysis/` contain it.
 
@@ -12,6 +15,11 @@ I wrote down what I expected before the first run of each experiment. The script
 | With few messages, `reserve_delete` beats `worst_first` against a sniper with many messages, and loses to it against one with few | Yes, in all 24 markets with 15 or 25 messages per second |
 | If the messages suffice for all quotes, it matters little which of the three policies that sort quotes by loss one takes | Yes: with 200 messages per second they differ in one market of 12, by 288 of 52,399 |
 | Holding back the sniper's orders helps much if the market maker has many messages, and little if it has few | Half wrong: with one message in reserve, it also helps with few |
+| Larger or more frequent moves do not change which policy is the best | Wrong: `worst_first` falls behind |
+| With recorded moves and 15 or 25 messages per second, the same policy wins as with random ones | Wrong: the two policies are equal |
+| Recorded moves come in groups, so with 50 messages per second `reserve_delete` wins against a sniper with many | Wrong: equal there too |
+| With 15 or 25 messages per second, it pays to keep some for the next move | Yes, in all 12 comparisons |
+| If `cost_based` expects a smaller loss, it does better against a sniper with few messages and worse against one with many | Yes, with 15 or 25 messages per second |
 | In short gaps of the feed it is best to wait, in long ones to delete all quotes | Only the second half shows |
 | Finding the volatility costs little if the true one is an SVI curve | Wrong: it costs a third of the captured edge |
 | It costs more if the true one has a bump | Yes, without noise in the prices of the others |
@@ -43,6 +51,11 @@ After a move of the future, all quotes must change, and the exchange limits the 
 `reserve_delete` beats `worst_first` in all 12 markets, by 12,435 to 28,586. With 20 for the sniper, it loses to it in all
 12, by 609 to 1,484: the sniper cannot take many quotes, and a deletion also removes the good ones.
 
+**That advantage of `worst_first` ends if the market gets rougher.** In more runs, the moves were twice as large, four times as frequent,
+or both. With 15 or 25 messages, `worst_first` then falls behind `reserve_delete` against the sniper with few messages too,
+by 1,748 to 47,146. Of all 32 markets in these runs, `reserve_delete` captures something in each, `cost_based` in 29,
+`worst_first` in 15, `delete_requote` in 8 and `batch` in 6. The sniper needs 40 µs in all of them.
+
 **More messages can make things worse.** If the sniper is faster than the market maker, may send 500 messages and nothing
 delays its orders, `reserve_delete` loses 16,287 with 15 messages per second and 52,206 with 200, because it quotes more
 of the time.
@@ -52,7 +65,24 @@ market maker can change its quotes first. For `worst_first` with 15 messages, 10
 sniper from 36,825 to 28,576. For `reserve_delete` they reduce it from 18,219 to
 0, because the message that it has kept back now arrives in time.
 
-[All numbers](../results/xp1.md)
+**Keeping messages for the next move pays.** The three policies that sort quotes do not use the last half of their messages
+for quotes that lose nothing. Without that, all three do worse with 15 or 25 messages, `reserve_delete` by 686 to
+1,514. To keep 80% instead of half costs all three 2 to 4% with 50 or 200 messages per second.
+
+All numbers: [the 48 markets](../results/xp1.md), [the runs with other settings](../results/xp1_side.md)
+
+### Does it matter with real prices?
+
+Not in the 20 minutes that I tried. `worst_first` and `reserve_delete` ran again in the 48 markets, with the moves of SPY, a
+fund that follows the S&P 500, on 30 December 2019 from 10:00 to 10:20 in New York. Each run has one of the minutes. The
+simulated future follows the middle of SPY's best prices on Nasdaq, in its own ticks.
+
+Both policies capture between 6,663 and 6,812 in every market. They differ by at most 61, and each 95% interval of the
+difference includes 0. The price changed 0.2 times per second instead of 6.2, so even 15 messages per second sufficed. The
+choice of the policy therefore matters in turbulent markets. How turbulent they must be, I have not measured.
+
+`analysis/moves_from_itch.py` makes the moves from a file of Nasdaq. The data belongs to Nasdaq and is not in this
+repository. [All numbers](../results/xp1_recorded.md)
 
 ## What should it do while it cannot see the market?
 
@@ -95,5 +125,6 @@ strikes of an expiry and never changes it.
 cd analysis && uv run xp1.py
 ```
 
-`xp1_side.py`, `xp2.py` and `xp5.py` work the same way. The first line of each CSV file in `results/` names the commit that
+`xp1_side.py`, `xp2.py` and `xp5.py` work the same way. `xp1_recorded.py` needs a directory of moves; the text at the top of
+`moves_from_itch.py` says how to make one. The first line of each CSV file in `results/` names the commit that
 made it. I ran them on an Apple M4.
