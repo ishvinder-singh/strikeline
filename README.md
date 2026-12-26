@@ -29,6 +29,28 @@ number of messages, and how fast a C++ system can do it.
 - The live programs for Linux. The exchange and the market maker run as two processes that talk over UDP multicast and
   TCP, with the same code as in the simulator. A third program checks afterwards what they have recorded.
 
+## Results
+
+### What does it cost to find the volatility yourself?
+
+![Captured edge with the true, the fitted and a fixed volatility](results/xp5.png)
+
+Captured edge is how much better than the options' true value the market maker trades, before the costs of hedging. In
+the simulator, I compared three market makers, with 20 seeds of 60 s for each point. "True" is told the volatility of
+the world. "Fitted" finds it in the others' prices. "Fixed" uses one volatility for all strikes of an expiry and never
+changes it.
+
+- I expected the fit to cost little if the world's volatility is an SVI curve. That was wrong. Without noise in the
+  others' quotes, "fitted" captures 3,459 price units per second, and "true" 5,257. If the volatility stands still, the
+  difference is 543 instead of 1,798. A fit every 20 ms instead of every 100 ms only reduces it to 1,577.
+- As expected, the fit costs more if the volatility has a bump that no SVI curve can follow: 4,841 without noise. With 2%
+  noise, the bump makes no clear difference.
+- If the others' volatilities are off by 1% of their value or more, "fitted" loses money, although its curves are wrong
+  by only 0.05 to 0.10 percentage points on average. With the bump, it already does so at 0.25%. "True" still earns.
+- "Fixed" loses money in every case.
+
+[results/xp5.md](results/xp5.md) has all numbers, and `cd analysis && uv run xp5.py` repeats the experiment.
+
 ## Build and test
 
 CMake 3.28, Ninja, Python 3.10 and a C++20 compiler:
