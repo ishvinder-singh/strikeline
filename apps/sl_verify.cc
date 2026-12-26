@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -25,8 +26,9 @@ namespace {
 
 constexpr const char* kUsage =
     R"(sl_verify --world JOURNAL... --maker JOURNAL... --wire-log LOG...
-Each program's files in the order of its processes. Prints one line of JSON. The
-exit status is 1 if something is wrong and 2 if a file cannot be read.)";
+Each program's files in the order of its processes, which must all have the same
+limits. Prints one line of JSON. The exit status is 1 if something is wrong and 2
+if a file cannot be used.)";
 
 struct Files {
   std::vector<std::string> world;
@@ -77,6 +79,12 @@ void PrintErrors(const std::vector<std::string>& errors) {
   std::cout << "]";
 }
 
+// What decides how many messages the participants may send.
+auto LimitsOf(const WorldConfig& world) {
+  return std::tuple(world.quoters, world.snipers, world.sniper_limit,
+                    world.throttle_limit, world.throttle_window);
+}
+
 int Main(std::span<char* const> arguments) {
   const Files files = ReadOptions(arguments);
   // Each program knows its own side of the rules.
@@ -84,13 +92,19 @@ int Main(std::span<char* const> arguments) {
     const MappedFile file(path);
     return ReadConfig(OpenJournal(path, file).config()).scenario.config;
   };
-  Verifier verifier(config_of(files.world.front()).world,
-                    config_of(files.maker.front()).maker.max_position);
+  const WorldConfig world = config_of(files.world.front()).world;
+  const std::int64_t max_position =
+      config_of(files.maker.front()).maker.max_position;
+  Verifier verifier(world, max_position);
   for (const std::string& path : files.world) {
+    if (LimitsOf(config_of(path).world) != LimitsOf(world))
+      throw UserError(path + " has other message limits than the first world");
     const MappedFile file(path);
     verifier.AddWorldJournal(OpenJournal(path, file));
   }
   for (const std::string& path : files.maker) {
+    if (config_of(path).maker.max_position != max_position)
+      throw UserError(path + " has another max_position than the first maker");
     const MappedFile file(path);
     verifier.AddMakerJournal(OpenJournal(path, file));
   }

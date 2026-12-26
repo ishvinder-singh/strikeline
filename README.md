@@ -90,8 +90,8 @@ compares the files: the market maker's book with the exchange's snapshots, its f
 trades, and the message limit. It also gives the logged input to a new market maker, which must send the same messages,
 byte for byte.
 
-With `--set live.state_file=FILE`, the exchange still knows the fills after a restart. Without it, a market maker that has
-traded before the restart is refused and stops, because its positions would be wrong.
+With `--set live.state_file=FILE`, the exchange still knows its fills after a restart. Without it, a market maker that was
+connected before the restart stops, because the exchange has forgotten its fills and numbers everything from 1 again.
 
 `tests/e2e/run.sh` runs both programs in two network namespaces, joined by a virtual cable. The tests lose, repeat and
 reorder packets, cut the cable for 11 s, fill the disk, kill either program with `kill -9` and start it again, and count

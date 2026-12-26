@@ -4,14 +4,22 @@
   check_latency_results.py FILE...    checks these files
 """
 
+import configparser
 import copy
 import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CONTEXT = ["commit", "config", "machine", "compiler", "flags", "cpu", "kernel", "network_card", "afxdp_mode",
-           "isolated_cpus", "frequency_governor", "hyper_threading", "cpus", "order_entry"]  # fmt: skip
+sys.path.insert(0, str(ROOT / "analysis"))
+from results import parse_time  # noqa: E402
+
+CONTEXT = ["commit", "config", "machine", "compiler", "flags", "sanitizer", "cpu", "kernel", "network_card",
+           "afxdp_mode", "isolated_cpus", "frequency_governor", "hyper_threading", "cpus", "order_entry"]  # fmt: skip
+# What makes the results of scenarios/latency.ini comparable.
+SETTINGS = {"world.quoters": "0", "world.snipers": "0", "exchange.throttle_limit": "100000",
+            "maker.vol_source": "true", "maker.policy": "worst_first"}  # fmt: skip
+REACTIONS = 400  # per second. The future moves 500 times, but the market maker starts late and ends early.
 RUNS = 5
 MESSAGES = 100_000
 LATEST_SEND = 10_000  # nanoseconds, p99
@@ -19,13 +27,23 @@ LATEST_SEND = 10_000  # nanoseconds, p99
 
 def errors_in(result):
     context = result["context"]
+    config = configparser.ConfigParser()
+    config.read_string(context["config"])
+    seconds = parse_time(config["world"]["duration"]) / 1e9
     errors = [f"unknown {key}" for key in CONTEXT if context.get(key, "unknown") in ("unknown", "")]
     if context.get("machine") != "x86_64":
         errors.append("not measured on x86-64")
     if context.get("commit", "").endswith("-dirty"):
         errors.append("the source differed from the commit")
-    if not context.get("flags", "unknown").startswith(("Release", "unknown")):
+    for name, expected in SETTINGS.items():
+        section, key = name.split(".")
+        if config[section][key] != expected:
+            errors.append(f"{name} is not {expected}")
+    flags = context.get("flags", "unknown")
+    if flags != "unknown" and ("unknown" in flags or not flags.startswith("Release")):
         errors.append("not a release build")
+    if context.get("sanitizer", "unknown") not in ("none", "unknown"):
+        errors.append("built with a sanitizer")
     if context.get("order_entry", "unknown") not in ("kernel TCP", "unknown"):
         errors.append("the orders did not go over the kernel's TCP")
     if len(result["runs"]) < RUNS:
@@ -39,8 +57,8 @@ def errors_in(result):
             errors.append(f"run {number}: something was lost")
         if set(run["losses"]) != {"world", "maker"}:
             errors.append(f"run {number}: a journal has no end")
-        if run["reactions"] == 0:
-            errors.append(f"run {number}: no reaction")
+        if run["reactions"] < REACTIONS * seconds:
+            errors.append(f"run {number}: fewer than {REACTIONS} reactions per second")
         if run["unprotected_moves"] > 0:
             errors.append(f"run {number}: moves without a reaction")
     return errors
@@ -50,10 +68,15 @@ def check_this_script():
     """A good result passes, and each fault is noticed."""
     nothing = {"records": 0, "packets_dropped": 0}
     run = {"lateness": {"99": 900}, "losses": {"world": nothing, "maker": nothing}}
-    run |= {"reactions": 10_000, "unprotected_moves": 0}
+    run |= {"reactions": 20_000, "unprotected_moves": 0}
+    config = (
+        "[world]\nduration = 42s\nquoters = 0\nsnipers = 0\n[exchange]\nthrottle_limit = 100000\n"
+        "[maker]\nvol_source = true\npolicy = worst_first\n"
+    )
     good = {
         "context": dict.fromkeys(CONTEXT, "known")
-        | {"machine": "x86_64", "commit": "abc", "flags": "Release -O3", "order_entry": "kernel TCP"},
+        | {"machine": "x86_64", "commit": "abc", "flags": "Release -O3", "order_entry": "kernel TCP"}
+        | {"config": config, "sanitizer": "none"},
         "protective_messages": MESSAGES,
         "runs": [copy.deepcopy(run) for _ in range(RUNS)],
     }
@@ -69,9 +92,13 @@ def check_this_script():
     noticed(lambda bad: bad["context"].update(machine="aarch64"))
     noticed(lambda bad: bad["context"].update(commit="abc-dirty"))
     noticed(lambda bad: bad["context"].update(flags="Debug -O0"))
+    noticed(lambda bad: bad["context"].update(flags="unknown -O0 unknown"))
+    noticed(lambda bad: bad["context"].update(sanitizer="address"))
+    for old, new in (("quoters = 0", "quoters = 2"), ("= 100000", "= 25"), ("worst_first", "batch")):
+        noticed(lambda bad, old=old, new=new: bad["context"].update(config=config.replace(old, new)))
     noticed(lambda bad: bad["context"].update(order_entry="AF_XDP"))
     noticed(lambda bad: bad["runs"].pop())
-    noticed(lambda bad: bad["runs"][0].update(reactions=0))
+    noticed(lambda bad: bad["runs"][0].update(reactions=42 * REACTIONS - 1))
     noticed(lambda bad: bad["runs"][4].update(unprotected_moves=1))
     noticed(lambda bad: bad.update(protective_messages=MESSAGES - 1))
     noticed(lambda bad: bad["runs"][2]["lateness"].update({"99": LATEST_SEND + 1}))

@@ -400,7 +400,8 @@ TEST(Maker, RefusesOtherLimitsThanConfigured) {
     pit.Connect();
     LogonAck ack{.throttle_window_ns = 100 * kMillisecond,
                  .throttle_limit = 5,
-                 .max_quote_entries = 2};
+                 .max_quote_entries = 2,
+                 .session_id = 1};
     change(ack);
     pit.Receive(ack);
     return pit.maker().kill_reason();

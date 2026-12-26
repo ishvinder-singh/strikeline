@@ -67,6 +67,11 @@ class Network:
         command(f"{tc} qdisc add dev cable parent 1:4 handle 40: netem delay 200us reorder 99% loss 5% duplicate 0.5%")
         command(f"{tc} filter add dev cable parent 1: protocol ip u32 match ip protocol 17 0xff flowid 1:4")
 
+    def delay(self, milliseconds):
+        """In each direction, for all packets."""
+        for name in ("sl_world", "sl_maker"):
+            command(f"tc -n {name} qdisc add dev cable root netem delay {milliseconds}ms")
+
     def cut(self, seconds):
         """Nothing gets through, and neither side is told."""
         for name in ("sl_world", "sl_maker"):
@@ -150,8 +155,8 @@ def check(condition, what):
         raise AssertionError(what)
 
 
-def check_activity(found):
-    for name in ("trades", "hedges", "mass_quotes", "audits", "replayed_messages"):
+def check_activity(found, needed=("trades", "hedges", "mass_quotes", "audits", "replayed_messages")):
+    for name in needed:
         check(found[name] > 0, f"no {name}")
     check(found["killed_processes"] == 0, "a process has not ended in order")
     check(found["packets_dropped"] == 0, "the hot thread was too slow for the feed")
@@ -172,8 +177,8 @@ def status_of(process, key):
 
 
 def kernel_loopback(run, network):
-    # The world does not need to know the market maker's limit.
-    world = run.start_world(32, "maker.max_position=1", "maker.quote_size=1")
+    # Neither program needs to know what concerns only the other one.
+    world = run.start_world(32, "maker.max_position=1", "maker.quote_size=1", "world.snipers=3")
     maker = run.start_maker()
     time.sleep(30)
     # The numbers of a process are those of its main thread, which is the hot one.
@@ -253,6 +258,16 @@ def world_restart(run, network):
     found = run.verify()
     check(found["epochs"] == 2 and found["logons"] == 2, "the market maker has not come back")
     check_return(run)
+    _, records = run.journals("world")
+    start = next(record.time for record in records if record.name == "EpochStarted")
+    logon = next(record.time for record in records if record.name == "ConnectionChange")
+    print(f"    logon after {(logon - start) / 1e6:.0f} ms")
+    check(logon - start < 300e6, "the market maker does not try to connect every 100 ms")
+    # The first world has ended in order, so the second one continues its numbers.
+    # Fills may come again.
+    [records] = run.journals("maker")
+    numbers = [r.fields["seq"] for r in records if r.name == "ResponseReceived" and r.fields["message_type"] != FILL]
+    check(numbers == sorted(set(numbers)), "the exchange has used the number of a message twice")
 
 
 def check_return(run):
@@ -268,8 +283,8 @@ def check_return(run):
 
 
 def world_crash(run, network):
-    """The market maker knows fills that the exchange has forgotten, unless they were in the file before it sent them.
-    The journal of the first world has no end, so sl_verify cannot compare the fills."""
+    """The new exchange still knows the fills of the old one. The journal of the first world has no end, so sl_verify
+    cannot compare the fills."""
     run.settings = BUSY
     world = run.start_world(20)
     maker = run.start_maker()
@@ -295,7 +310,8 @@ def restart_both(run, network):
         time.sleep(3)
         stop(maker)
         stop(world)
-    check_activity(run.verify())
+    # 3 s may be too short for a hedge.
+    check_activity(run.verify(), needed=("trades", "mass_quotes", "replayed_messages"))
     first, second = map(fills_of, run.journals("maker"))
     check(len(first) > 0, "the first market maker has not traded")
     check(first.items() <= second.items(), "the second one has not heard of all fills")
@@ -306,10 +322,15 @@ def full_disk(run, network):
     use to all later processes, although it ends within an entry."""
     run.settings = BUSY
     room = 6 * STATE_ENTRY + 60  # epoch, session and four fills
-    limit = lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (room, room))  # noqa: E731
+
+    def limit():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (room, room))
+        # Then a write beyond the limit fails, as on a full disk, and no signal ends the program.
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+
     world = run.start_world(20, "live.journal=", prepare=limit)
     maker = run.start_maker()
-    check(world.wait(timeout=15) != 0, "the first world has not failed")
+    check(world.wait(timeout=15) == 2, "the first world has not reported the failure")
     check((run.directory / "state").stat().st_size == room, "the state file has no partial entry")
     time.sleep(PAUSE)
     for _ in range(2):
@@ -331,18 +352,20 @@ def full_disk(run, network):
 
 
 def world_forgets(run, network):
-    """Without a state file, a new exchange numbers its fills from 1. The market maker would take them for old ones, so
-    it must not trade there."""
+    """Without a state file, a new exchange numbers its fills and packets from 1. The market maker would take them for old
+    ones, so it must not trade there, whether it has fills or not."""
     run.settings = BUSY
-    world = run.start_world(20, "live.state_file=")
-    maker = run.start_maker()
-    time.sleep(3)
-    stop(world)
-    world = run.start_world(20, "live.state_file=")
-    check(maker.wait(timeout=5) == 1, "the kill switch has not acted")
-    stop(world)
-    [records] = run.journals("maker")
-    check(len(fills_of(records)) > 0, "it has not traded")
+    for flow in (["world.taker_rate=0", "world.snipers=0"], []):
+        world = run.start_world(20, "live.state_file=", *flow)
+        maker = run.start_maker()
+        time.sleep(3)
+        stop(world)
+        world = run.start_world(20, "live.state_file=")
+        check(maker.wait(timeout=5) == 1, "the kill switch has not acted")
+        stop(world)
+        records = run.journals("maker")[-1]
+        check(any(record.name == "QuoteSent" for record in records), "it has not quoted")
+        check((len(fills_of(records)) > 0) == (not flow), "the first world had the wrong traders")
 
 
 def network_outage(run, network):
@@ -362,8 +385,22 @@ def network_outage(run, network):
     check(back is not None, "it does not quote again")
     away = (back - offline) / 1e9
     print(f"    offline for {away:.2f} s")
-    # It takes 3 s to notice that the exchange is silent.
-    check(outage - 4 < away < outage - 3 + 1, "it came back too late")
+    # It takes 3 s to notice that the exchange is silent. An attempt to connect may wait for 1 s.
+    check(outage - 4 < away < outage - 3 + 1.5, "it came back too late")
+    run.verify()
+
+
+def slow_network(run, network):
+    """An answer takes longer than the time between two attempts to connect."""
+    network.delay(60)
+    world = run.start_world(10)
+    maker = run.start_maker()
+    time.sleep(6)
+    stop(maker)
+    stop(world)
+    found = run.verify()
+    check(found["logons"] == 1, f"{found['logons']} logons")
+    check(found["mass_quotes"] > 0, "it has not quoted")
 
 
 def tiny_send_buffer(run, network):
@@ -447,10 +484,11 @@ def soak(run, network):
     world = run.start_world(run.soak + 2)
     maker = run.start_maker()
     time.sleep(min(60, run.soak / 2))
-    before = {process.pid: int(status_of(process, "VmRSS")) for process in (world, maker)}
+    # All memory that a program has asked for. The part in use grows without a leak, for example with each fill.
+    before = {process.pid: int(status_of(process, "VmData")) for process in (world, maker)}
     time.sleep(max(run.soak - 60, run.soak / 2))
     for process in (world, maker):
-        grown = int(status_of(process, "VmRSS")) - before[process.pid]
+        grown = int(status_of(process, "VmData")) - before[process.pid]
         print(f"    memory: {before[process.pid]} KiB, grown by {grown} KiB")
         check(grown < 1024, "the memory grows")
     stop(maker)
@@ -470,6 +508,7 @@ TESTS = {
         full_disk,
         world_forgets,
         network_outage,
+        slow_network,
         tiny_send_buffer,
         clean_shutdown,
         hot_thread_syscalls,

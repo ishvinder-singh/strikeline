@@ -63,6 +63,9 @@ class LiveMaker {
   // may have to wait for that.
   static constexpr int kMaxPolls = 10;
   static constexpr TimeNs kConnectInterval = 100 * kMillisecond;
+  // An attempt without an answer. After this time, the kernel would send its
+  // first packet again, and then wait longer each time.
+  static constexpr TimeNs kAnswerLimit = kSecond;
 
   void ReceiveFeed();
   void ReceiveOrderBytes();
@@ -77,7 +80,7 @@ class LiveMaker {
   TcpConnector connector_;
   TcpConnection connection_;
   bool must_close_ = false;
-  TimeNs next_attempt_ = 0;
+  TimeNs last_attempt_ = 0;
   ReactionTimer timer_;
   std::array<std::byte, 4'096> buffer_{};
   LoggedHotPath hot_path_;
@@ -148,11 +151,12 @@ void LiveMaker<Receiver>::ReceiveOrderBytes() {
 template <class Receiver>
 void LiveMaker<Receiver>::KeepConnected(TimeNs now) {
   if (connection_.is_open()) return;
-  if (connector_.Poll() != TcpConnector::Result::kConnected) {
-    if (now < next_attempt_) return;
-    // An attempt that is still waiting ends too: if its first packet was lost,
-    // the kernel would send it again only after seconds.
-    next_attempt_ = now + kConnectInterval;
+  const TcpConnector::Result result = connector_.Poll();
+  if (result != TcpConnector::Result::kConnected) {
+    const bool is_waiting = result == TcpConnector::Result::kWaiting;
+    if (now - last_attempt_ < (is_waiting ? kAnswerLimit : kConnectInterval))
+      return;
+    last_attempt_ = now;
     connector_.Start();
     return;
   }

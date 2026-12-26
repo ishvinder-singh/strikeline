@@ -131,6 +131,7 @@ def context(build, options):
         "machine": platform.machine(),
         "compiler": compiler.stdout.splitlines()[0],
         "flags": " ".join(cached(f"CMAKE_{name}") for name in ("BUILD_TYPE", "CXX_FLAGS", "CXX_FLAGS_RELEASE")),
+        "sanitizer": cached("SL_SANITIZE") or "none",
         "cpu": cpu[1] if cpu else "unknown",
         "kernel": platform.release(),
         "network_card": "none, loopback interface",

@@ -100,7 +100,9 @@ void OrderState::Forget() {
 // Responses
 
 bool OrderState::OnLogonAck(const LogonAck& message) {
-  if (is_logged_on_) return false;
+  // An exchange that has forgotten its sessions also begins its feed again with
+  // the same numbers, and the feed handler would take all packets for old ones.
+  if (is_logged_on_ || message.session_id <= session_) return false;
   is_logged_on_ = true;
   session_ = message.session_id;
   missing_fills_ = message.resent_fills;

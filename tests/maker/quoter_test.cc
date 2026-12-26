@@ -42,7 +42,7 @@ class Desk {
                 .jitter_allowance = 0,
                 .backoff = 50 * kMillisecond}),
         prices(options, {.value = 1'000, .delta = 0.5, .vega = 100}) {
-    EXPECT_TRUE(orders.OnLogonAck({}));
+    EXPECT_TRUE(orders.OnLogonAck({.session_id = 1}));
   }
 
   QuotePlan Plan() { return quoter.Plan(Situation()); }
@@ -393,7 +393,7 @@ TEST(Risk, QuotesOnlyReducingSides) {
 
 TEST(Risk, MeasuresTheExposure) {
   OrderState orders(2);
-  ASSERT_TRUE(orders.OnLogonAck({.resent_fills = 3}));
+  ASSERT_TRUE(orders.OnLogonAck({.session_id = 1, .resent_fills = 3}));
   std::uint32_t seq = 0;
   const auto fill = [&](InstrumentId instrument, Side side, Qty qty) {
     EXPECT_TRUE(orders.OnFill({.header = {.flags = kResent, .seq = ++seq},

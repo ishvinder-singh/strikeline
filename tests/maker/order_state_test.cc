@@ -263,7 +263,7 @@ TEST(OrderState, CountsEachFillOnce) {
 
   d.state.OnDisconnected();
   EXPECT_FALSE(d.state.position_is_certain());
-  ASSERT_TRUE(d.state.OnLogonAck({.resent_fills = 2}));
+  ASSERT_TRUE(d.state.OnLogonAck({.session_id = 4, .resent_fills = 2}));
   EXPECT_FALSE(d.state.position_is_certain());
   // One that has been counted already, and one that was missed.
   d.received = 0;
@@ -279,8 +279,18 @@ TEST(OrderState, CountsEachFillOnce) {
 TEST(OrderState, NewFillsWaitForTheMissedOnes) {
   Dialogue d;
   d.state.OnDisconnected();
-  ASSERT_TRUE(d.state.OnLogonAck({.resent_fills = 1}));
+  ASSERT_TRUE(d.state.OnLogonAck({.session_id = 4, .resent_fills = 1}));
   EXPECT_FALSE(d.FillBid(7, 1, 0));
+}
+
+// The number of the session rises with each logon, except if the exchange has
+// lost its memory.
+TEST(OrderState, RefusesAnExchangeThatHasForgottenItsSessions) {
+  Dialogue d;
+  d.state.OnDisconnected();
+  EXPECT_FALSE(d.state.OnLogonAck({.session_id = 1}));
+  EXPECT_FALSE(d.state.OnLogonAck({.session_id = 3}));
+  EXPECT_TRUE(d.state.OnLogonAck({.session_id = 4}));
 }
 
 TEST(OrderState, FollowsTheHedge) {
@@ -429,7 +439,7 @@ TEST(OrderState, RefusesImpossibleMessages) {
     EXPECT_FALSE(d.Ack());
   }
   Dialogue d;  // a second logon
-  EXPECT_FALSE(d.state.OnLogonAck({}));
+  EXPECT_FALSE(d.state.OnLogonAck({.session_id = 4}));
 }
 
 TEST(OrderState, KnowsItsRoom) {

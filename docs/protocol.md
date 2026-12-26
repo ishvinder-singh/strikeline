@@ -14,7 +14,7 @@ ideas come from Eurex T7; the formats are this project's own and compatible with
 - Instrument 0 is the future. Instruments from 1 are the options, in ascending order of expiry, then strike, then call
   before put. Both sides know the contracts beforehand.
 - Side: 0 = bid, 1 = ask. Product and channel: 1 = future, 2 = options.
-- The **epoch** starts at 1 and rises by 1 when the exchange restarts.
+- The **epoch** starts at 1 and rises by 1 when the exchange restarts, unless it has lost its memory: then it is 1 again.
 - Order IDs and trade IDs each start at `(epoch - 1) * 2^40 + 1` and rise by 1 across both products. Both are therefore
   never reused.
 
@@ -164,8 +164,9 @@ A participant has one TCP connection. Every message starts with this header.
 | 4 | `u32` | `seq` | Message number of the sender |
 | 8 | `u64` | `send_time_ns` | For information |
 
-The client numbers its messages from 1 in each connection. The exchange numbers its messages for each participant and
-never starts again. A `Reject` before the logon has the number 0.
+The client numbers its messages from 1 in each connection. The exchange numbers its messages for each participant, and
+goes on with the numbers in a new connection or epoch. If it has crashed, it may use the numbers of its last messages
+again, but never those of fills. A `Reject` before the logon has the number 0.
 
 A `length` out of range or an unknown `type` ends the connection.
 
@@ -291,7 +292,7 @@ belongs to the time before that request.
 | 28 | `u32` | `reject_limit` | |
 | 32 | `u16` | `epoch` | |
 | 34 | `u16` | `max_quote_entries` | At most 64 |
-| 36 | `u32` | `session_id` | Rises by 1 at each logon of this participant |
+| 36 | `u32` | `session_id` | Rises by 1 at each logon of this participant. If not, the exchange has lost its memory |
 | 40 | `u32` | `resent_fills` | Number of fills that follow with flag bit 0 |
 | 44 | `u32` | `window_used` | Requests that still count against the limit |
 
