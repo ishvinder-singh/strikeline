@@ -35,14 +35,17 @@ number of messages, and how fast a C++ system can do it.
 
 [docs/design.md](docs/design.md) explains how the parts work together, and why.
 
-**Still missing:** the measured latency, and what each optimisation gains.
+**Still missing:** the measured latency, what each optimisation gains, and the experiments with the measured times.
 
 ## Results
 
 All results are from the simulator, with 20 seeds of 60 s for each point. The price moves are random numbers and amount to a
-volatility of 95% per year, so this is a turbulent market. How fast the live programs react is not measured yet. Captured edge is how much better than the options' true value the market maker
-trades, before the costs of hedging, in price units per second. A sniper is a trader with fast data that hits quotes with an
-old price. [docs/results.md](docs/results.md) compares what I expected with what came out.
+volatility of 95% per year, so this is a turbulent market. How long the market maker needs to react is an assumption:
+measurements of the live programs have begun, and are not part of these results yet.
+
+Captured edge is how much better than the options' true value the market maker trades, before the costs of hedging, in price
+units per second. A sniper is a trader with fast data that hits quotes with an old price. [docs/results.md](docs/results.md)
+compares what I expected with what came out.
 
 ### How should a market maker spend too few messages?
 
@@ -50,8 +53,8 @@ old price. [docs/results.md](docs/results.md) compares what I expected with what
 
 - With 15 or 25 messages per second against a sniper with many, it is best to keep one message back, and to delete all quotes
   when the others do not suffice (`reserve_delete`). Against a sniper with few messages, replacing the worst quotes first
-  (`worst_first`) captures more, by 609 to 1,484 price units per second. If the moves are twice as large or four times as frequent, it falls behind there
-  too.
+  (`worst_first`) captures more, by 609 to 1,484 price units per second. If the moves are twice as large or four times as
+  frequent, it falls behind there too.
 - With the moves of SPY in 20 calm minutes of December 2019, a volatility of 11%, the choice between these two did not matter:
   in all 48 markets, they captured the same to within 1%. I had expected the same winners as with random moves.
 - If the sniper is faster, more messages can make things worse: `reserve_delete` then loses more with 200 messages per

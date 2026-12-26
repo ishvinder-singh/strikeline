@@ -1,7 +1,7 @@
 # Results
 
-All results so far come from the simulator. The speed of the live programs is not measured yet, so the simulator's costs
-are assumptions: the market maker needs 1 µs for an event, 5 µs to price all options and 1 µs for each message. The price
+All results so far come from the simulator. The first measurements of the live programs are not part of them yet, so the
+simulator's costs are assumptions: the market maker needs 1 µs for an event, 5 µs to price all options and 1 µs for each message. The price
 moves are random numbers, except in [one experiment](#does-it-matter-with-real-prices).
 
 **The random market is turbulent.** Its moves amount to a volatility of 95% per year (252 days of 6.5 hours), also because 3% of
