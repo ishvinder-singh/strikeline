@@ -1,39 +1,44 @@
 #include "live/clock.h"
 
 #include <gtest/gtest.h>
+#include <time.h>  // NOLINT(modernize-deprecated-headers): clock_gettime
 
 #include <algorithm>
-#include <chrono>
 #include <cstdlib>
 
+#include "base/check.h"
 #include "base/time.h"
 
 namespace strikeline {
 namespace {
 
-TimeNs SteadyNow() {
-  return std::chrono::duration_cast<std::chrono::nanoseconds>(
-             std::chrono::steady_clock::now().time_since_epoch())
-      .count();
+// Not std::chrono::steady_clock: on macOS that is another clock, and its speed
+// differs while the system corrects its time.
+TimeNs MonotonicNow() {
+  timespec time{};
+  // <ctime> has the constant only on POSIX systems, which the tool ignores.
+  // NOLINTNEXTLINE(misc-include-cleaner)
+  SL_CHECK(clock_gettime(CLOCK_MONOTONIC, &time) == 0);
+  return TimeNs{time.tv_sec} * kSecond + time.tv_nsec;
 }
 
-// Both clocks are read one after the other, and between the two readings the
-// system may run something else. So of many comparisons, the best one counts.
-TimeNs SmallestDifference(const Clock& clock, TimeNs offset) {
-  TimeNs smallest = kNever;
+// How far the clock is behind. A pause between the two readings makes the
+// difference smaller, so the largest one of many is right.
+TimeNs Offset(const Clock& clock) {
+  TimeNs largest = 0;
   for (int i = 0; i < 100; ++i)
-    smallest = std::min(smallest, std::abs(SteadyNow() - offset - clock.Now()));
-  return smallest;
+    largest = std::max(largest, MonotonicNow() - clock.Now());
+  return largest;
 }
 
 TEST(Clock, AgreesWithMonotonic) {
   const Clock clock;
-  const TimeNs offset = SteadyNow() - clock.Now();
-  const TimeNs start = SteadyNow();
+  const TimeNs offset = Offset(clock);
+  const TimeNs start = MonotonicNow();
   // After 200 ms, 20 parts per million are 4 us.
-  while (SteadyNow() < start + 200 * kMillisecond) {
+  while (MonotonicNow() < start + 200 * kMillisecond) {
   }
-  EXPECT_LT(SmallestDifference(clock, offset), 5 * kMicrosecond);
+  EXPECT_LT(std::abs(Offset(clock) - offset), 5 * kMicrosecond);
 }
 
 TEST(Clock, NeverGoesBackwards) {
