@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "base/types.h"
 #include "gtest/gtest.h"
@@ -61,6 +62,27 @@ TEST(VolSurface, PricesAnOption) {
       Black76(OptionType::kPut, 500'025, 505'000, 0.22 * 0.22 * 0.5, 0.5);
   EXPECT_NEAR(price.value, expected.value, 1e-6);
   EXPECT_NEAR(price.vega, expected.vega, 1e-6);
+}
+
+TEST(VolSurface, PricesAllOptionsAsOneByOne) {
+  const Contracts contracts(kExpiries, 33, Price(500'000));
+  for (const bool bumped : {false, true}) {
+    VolSurface surface{.factor = 1.07, .bumped = bumped};
+    surface.curves[0] = {.a = 2e-3, .b = 4e-3, .rho = -0.5, .sigma = 0.1};
+    surface.curves[1] = {.a = 1e-2, .b = 9e-3, .rho = -0.5, .sigma = 0.2};
+    std::vector<OptionPrice> prices(3);
+    PriceAll(contracts, surface, 500'025, prices);
+    ASSERT_EQ(prices.size(), contracts.option_count());
+    for (std::size_t i = 0; i < prices.size(); ++i) {
+      const OptionPrice one = PriceOption(
+          contracts, contracts.option(static_cast<InstrumentId>(i + 1)),
+          surface, 500'025);
+      EXPECT_EQ(prices[i].value, one.value) << i;
+      EXPECT_EQ(prices[i].delta, one.delta) << i;
+      EXPECT_EQ(prices[i].gamma, one.gamma) << i;
+      EXPECT_EQ(prices[i].vega, one.vega) << i;
+    }
+  }
 }
 
 }  // namespace

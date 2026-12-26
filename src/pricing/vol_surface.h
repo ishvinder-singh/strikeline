@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <vector>
 
 #include "pricing/black76.h"
 #include "pricing/contracts.h"
@@ -27,6 +28,10 @@ struct VolSurface {
 OptionPrice PriceOption(const Contracts& contracts,
                         const OptionContract& option, const VolSurface& surface,
                         double future, double vol_scale = 1);
+
+// The same for all options, in the order of their IDs.
+void PriceAll(const Contracts& contracts, const VolSurface& surface,
+              double future, std::vector<OptionPrice>& prices);
 
 }  // namespace strikeline
 

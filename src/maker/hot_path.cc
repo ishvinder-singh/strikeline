@@ -98,12 +98,7 @@ void HotPath::NoticeOldCurves(TimeNs now) {
 }
 
 void HotPath::Reprice(const VolSurface& surface) {
-  prices_.clear();
-  for (std::size_t i = 1; i <= contracts_.option_count(); ++i) {
-    prices_.push_back(
-        PriceOption(contracts_, contracts_.option(static_cast<InstrumentId>(i)),
-                    surface, future_.units()));
-  }
+  PriceAll(contracts_, surface, future_.units(), prices_);
   prices_are_old_ = false;
   MeasureRisk();
 }

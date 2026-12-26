@@ -20,6 +20,14 @@ struct OptionPrice {
 OptionPrice Black76(OptionType type, double future, double strike,
                     double variance, double years);
 
+// The same for both options at one strike, which share most of the work.
+struct CallAndPut {
+  OptionPrice call;
+  OptionPrice put;
+};
+CallAndPut PriceBoth(double future, double strike, double variance,
+                     double years);
+
 }  // namespace strikeline
 
 #endif  // STRIKELINE_PRICING_BLACK76_H_
