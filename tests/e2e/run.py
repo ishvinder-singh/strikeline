@@ -505,10 +505,11 @@ def slow_network(run, network):
 
 
 def tiny_send_buffer(run, network):
-    """All quotes together do not fit into the kernel's buffer, so it takes only a part of some message. The exchange
-    could not read the next one, so the market maker must begin a new connection each time."""
+    """After two moves in a row, the kernel's buffer still holds quotes for the first one, so it takes only a part of some
+    message. The exchange could not read the next one, so the market maker must begin a new connection each time."""
     network.limit_send_buffer(4608)
-    run.settings += BUSY
+    network.delay(1)
+    run.settings += ["world.move_rate=20", "exchange.throttle_limit=10000"]
     world = run.start_world(20)
     maker = run.start_maker()
     time.sleep(5)
