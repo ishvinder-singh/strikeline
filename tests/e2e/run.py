@@ -438,6 +438,8 @@ def tiny_send_buffer(run, network):
     found = run.verify()
     check(found["logons"] > 1, "the kernel has taken every message")
     check(found["trades"] > 0, "it has not traded")
+    # The orders of a message whose answer was lost may have been in the last fit.
+    check(found["doubtful_fits"] > 0, "the fit path does not hear of lost answers")
 
 
 def clean_shutdown(run, network):
