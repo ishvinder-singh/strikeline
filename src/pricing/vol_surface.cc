@@ -37,10 +37,10 @@ void PriceAll(const Contracts& contracts, const VolSurface& surface,
               double future, std::vector<OptionPrice>& prices) {
   prices.clear();
   const std::size_t count = contracts.strikes();
-  std::array<double, kMaxStrikes> strikes;
-  std::array<double, kMaxStrikes> ratios;
-  std::array<double, kMaxStrikes> logs;
-  std::array<double, kMaxStrikes> variances;
+  std::array<double, kMaxStrikes> strikes = {};
+  std::array<double, kMaxStrikes> ratios = {};
+  std::array<double, kMaxStrikes> logs = {};
+  std::array<double, kMaxStrikes> variances = {};
   for (std::size_t expiry = 0; expiry < contracts.expiries().size(); ++expiry) {
     const auto [years, step] = contracts.expiries()[expiry];
     const std::int32_t lowest = contracts.lowest_strike(expiry).units();
