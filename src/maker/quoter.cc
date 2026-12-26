@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <utility>
+#include <tuple>
 
 #include "base/time.h"
 #include "base/types.h"
@@ -54,8 +54,6 @@ Quoter::Quoter(const MakerConfig& config, std::size_t max_entries,
               : 1),
       rejections_(2 * contracts.option_count()) {
   changes_.reserve(contracts.option_count());
-  ranks_.reserve(contracts.option_count());
-  sorted_.reserve(contracts.option_count());
   entries_.reserve(contracts.option_count());
 }
 
@@ -180,23 +178,12 @@ void Quoter::FindChanges(const Situation& situation) {
 // Which of them to send
 
 void Quoter::SortByImportance() {
-  ranks_.clear();
-  for (std::size_t i = 0; i < changes_.size(); ++i) {
-    const Change& change = changes_[i];
-    ranks_.push_back({.value = change.reason == Reason::kLosesMoney
-                                   ? change.edge
-                                   : -change.distance,
-                      .index = static_cast<std::uint32_t>(i),
-                      .reason = change.reason});
-  }
-  std::ranges::sort(ranks_, [](const Rank& a, const Rank& b) {
-    if (a.reason != b.reason) return a.reason < b.reason;
-    if (a.value != b.value) return a.value < b.value;
-    return a.index < b.index;
+  std::ranges::sort(changes_, {}, [](const Change& change) {
+    return std::tuple(
+        change.reason,
+        change.reason == Reason::kLosesMoney ? change.edge : -change.distance,
+        change.entry.instrument);
   });
-  sorted_.clear();
-  for (const Rank& rank : ranks_) sorted_.push_back(changes_[rank.index]);
-  std::swap(changes_, sorted_);
 }
 
 void Quoter::Take(const Situation& situation, std::uint32_t reserve,
