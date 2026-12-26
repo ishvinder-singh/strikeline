@@ -28,10 +28,9 @@
 namespace strikeline {
 namespace {
 
-// Up to so many moves per second, the messages can suffice for most quotes. If
-// the future moves more often, a policy may spend all of them and still have
-// more quotes to replace.
-constexpr double kMostMoves = 20;
+// With more moves per second, a policy may spend all its messages for seconds
+// and still have many quotes to replace.
+constexpr double kManyMoves = 20;
 
 bool IsPrice(Price price) {
   return price.units() > 0 && price.units() % TickOf(Product::kOptions) == 0;
@@ -59,8 +58,8 @@ MakerInvariants::MakerInvariants(const SimConfig& config)
       max_position_(config.maker.max_position),
       has_messages_to_spare_(
           static_cast<std::size_t>(config.world.throttle_limit) >=
-              2 * ((option_count_ + max_entries_ - 1) / max_entries_) &&
-          config.world.move_rate <= kMostMoves),
+          2 * ((option_count_ + max_entries_ - 1) / max_entries_)),
+      has_many_moves_(config.world.move_rate > kManyMoves),
       has_allowance_(config.maker.jitter_allowance > 0 ||
                      config.delay_jitter == 0),
       has_wrong_prices_(config.maker.vol_source == "fixed"),
@@ -348,7 +347,9 @@ void MakerInvariants::CheckRecovery(TimeNs now, TimeNs allowed,
                                     const HotPath& maker, const World& world) {
   if (now < next_look_) return;
   // In a busy market, a policy may always have some quotes to replace.
-  const int percent = recovered_at_ > harmed_until_ ? 75 : 90;
+  const int percent = has_many_moves_                 ? 60
+                      : recovered_at_ > harmed_until_ ? 75
+                                                      : 90;
   if (books_are_complete && HasRecovered(now, percent, maker, world)) {
     recovered_at_ = now;
     next_look_ = now + kSecond;

@@ -100,8 +100,9 @@ class MakerInvariants {
   std::size_t max_entries_;
   std::int64_t max_position_;
   bool has_messages_to_spare_;  // enough to replace all quotes twice
-  bool has_allowance_;          // for delays that vary
-  bool has_wrong_prices_;       // on purpose: its volatility is fixed
+  bool has_many_moves_;
+  bool has_allowance_;     // for delays that vary
+  bool has_wrong_prices_;  // on purpose: its volatility is fixed
   TimeNs limit_window_;
   TimeNs largest_delay_;
 
