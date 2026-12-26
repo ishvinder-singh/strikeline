@@ -1,7 +1,10 @@
 #include "pricing/vol_surface.h"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <span>
 #include <vector>
 
 #include "base/math_functions.h"
@@ -33,17 +36,23 @@ OptionPrice PriceOption(const Contracts& contracts,
 void PriceAll(const Contracts& contracts, const VolSurface& surface,
               double future, std::vector<OptionPrice>& prices) {
   prices.clear();
-  // Each call is followed by the put at the same strike.
-  for (std::size_t i = 1; i <= contracts.option_count(); i += 2) {
-    const OptionContract& option =
-        contracts.option(static_cast<InstrumentId>(i));
-    const double years = contracts.expiries()[option.expiry].years;
-    const double strike = option.strike.units();
-    const double variance =
-        surface.Variance(option.expiry, years, Log(strike / future));
-    const CallAndPut both = PriceBoth(future, strike, variance, years);
-    prices.push_back(both.call);
-    prices.push_back(both.put);
+  const std::size_t count = contracts.strikes();
+  std::array<double, kMaxStrikes> strikes;
+  std::array<double, kMaxStrikes> ratios;
+  std::array<double, kMaxStrikes> logs;
+  std::array<double, kMaxStrikes> variances;
+  for (std::size_t expiry = 0; expiry < contracts.expiries().size(); ++expiry) {
+    const auto [years, step] = contracts.expiries()[expiry];
+    const std::int32_t lowest = contracts.lowest_strike(expiry).units();
+    for (std::size_t i = 0; i < count; ++i) {
+      strikes[i] = lowest + static_cast<std::int32_t>(i) * step;
+      ratios[i] = strikes[i] / future;
+    }
+    Log(std::span(ratios).first(count), std::span(logs).first(count));
+    for (std::size_t i = 0; i < count; ++i)
+      variances[i] = surface.Variance(expiry, years, logs[i]);
+    PriceStrikes(future, std::span(strikes).first(count),
+                 std::span(variances).first(count), years, prices);
   }
 }
 

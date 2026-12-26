@@ -12,6 +12,9 @@ target_compile_options(sl_flags INTERFACE
   $<$<CXX_COMPILER_ID:GNU>:-Wduplicated-cond -Wduplicated-branches -Wlogical-op>
   # Without this, compilers may fuse a*b+c into one rounding, and results differ between platforms.
   -ffp-contract=off
+  # Nothing here reads errno after a square root or traps floating-point errors. Without these, compilers may not use
+  # vector instructions for some loops. Results stay the same.
+  -fno-math-errno -fno-trapping-math
   -fno-omit-frame-pointer -g)
 
 if(EMSCRIPTEN)

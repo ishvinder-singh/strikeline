@@ -2,10 +2,12 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <fstream>
 #include <map>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "base/hash.h"
 #include "base/random.h"
@@ -79,6 +81,23 @@ TEST(Math, HashIsPortable) {
     hash.Add(NormInv(random.Uniform()));
   }
   EXPECT_EQ(hash.value(), 0xd096d4331d60aae9u);
+}
+
+TEST(Math, ManyValuesAtATimeHaveTheSameBits) {
+  std::vector<double> x;
+  // Beyond 37 on both sides, where the functions reach 0 and 1.
+  for (int i = -4'000; i <= 4'000; ++i) x.push_back(i * 0.01003);
+  std::vector<double> results(x.size());
+  NormCdf(x, results);
+  for (std::size_t i = 0; i < x.size(); ++i)
+    ASSERT_EQ(results[i], NormCdf(x[i])) << x[i];
+  NormPdf(x, results);
+  for (std::size_t i = 0; i < x.size(); ++i)
+    ASSERT_EQ(results[i], NormPdf(x[i])) << x[i];
+  for (double& value : x) value = Exp(value);
+  Log(x, results);
+  for (std::size_t i = 0; i < x.size(); ++i)
+    ASSERT_EQ(results[i], Log(x[i])) << x[i];
 }
 
 }  // namespace

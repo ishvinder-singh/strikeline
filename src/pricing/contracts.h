@@ -39,6 +39,7 @@ class Contracts {
     return options_[id - 1];
   }
   [[nodiscard]] std::span<const Expiry> expiries() const { return expiries_; }
+  [[nodiscard]] std::size_t strikes() const { return strikes_; }  // per expiry
   [[nodiscard]] Price lowest_strike(std::size_t expiry) const;
   [[nodiscard]] Price highest_strike(std::size_t expiry) const;
 

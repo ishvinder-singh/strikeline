@@ -1,6 +1,9 @@
 #ifndef STRIKELINE_PRICING_BLACK76_H_
 #define STRIKELINE_PRICING_BLACK76_H_
 
+#include <span>
+#include <vector>
+
 #include "pricing/contracts.h"
 
 namespace strikeline {
@@ -27,6 +30,12 @@ struct CallAndPut {
 };
 CallAndPut PriceBoth(double future, double strike, double variance,
                      double years);
+
+// The same for up to kMaxStrikes strikes of one expiry, with the same bits.
+// Adds the call and the put at each of them to `prices`.
+void PriceStrikes(double future, std::span<const double> strikes,
+                  std::span<const double> variances, double years,
+                  std::vector<OptionPrice>& prices);
 
 }  // namespace strikeline
 

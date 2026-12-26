@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <span>
 
 #include "base/check.h"
 
@@ -28,11 +29,16 @@ double Polynomial(double x, const std::array<double, kTerms>& c) {
   return sum;
 }
 
-}  // namespace
+// Doubles of this size are whole numbers, and their low bits are that number.
+// Vector instructions cannot convert between doubles and 64-bit integers, but
+// they can add this and look at the bits.
+constexpr double kTwo52 = 0x1p52;
 
-double Exp(double x) {
-  SL_DCHECK(x <= 700);
-  if (x < -700) return 0;
+// The functions below have no branches, so that a loop over them can use vector
+// instructions. For arguments out of range, the result has no meaning.
+
+// For |x| <= 700.
+inline double ExpInRange(double x) {
   // x = k ln 2 + r with |r| <= ln 2 / 2, so e^x = 2^k e^r, and a Taylor series
   // gives e^r.
   static constexpr std::array<double, 14> kTaylor = {1.0,
@@ -52,13 +58,13 @@ double Exp(double x) {
   const double k = std::floor(x * std::numbers::log2e + 0.5);
   const double r = (x - k * kLn2High) - k * kLn2Low;
   const auto exponent =
-      static_cast<std::uint64_t>(static_cast<std::int64_t>(k) + kExponentBias);
+      std::bit_cast<std::uint64_t>(k + kExponentBias + kTwo52);
   return Polynomial(r, kTaylor) *
          std::bit_cast<double>(exponent << kMantissaBits);
 }
 
-double Log(double x) {
-  SL_DCHECK(x > 0);
+// For positive, normal x.
+inline double LogInRange(double x) {
   // x = 2^e m with m in [sqrt(1/2), sqrt(2)], so ln x = e ln 2 + ln m, and with
   // s = (m - 1) / (m + 1) ln m = 2 (s + s^3 / 3 + s^5 / 5 + ...).
   static constexpr std::array<double, 11> kSeries = {
@@ -67,7 +73,9 @@ double Log(double x) {
   constexpr std::uint64_t kMantissaMask =
       (std::uint64_t{1} << kMantissaBits) - 1;
   const auto bits = std::bit_cast<std::uint64_t>(x);
-  double e = static_cast<double>(bits >> kMantissaBits) - kExponentBias;
+  double e = std::bit_cast<double>((bits >> kMantissaBits) |
+                                   std::bit_cast<std::uint64_t>(kTwo52)) -
+             (kTwo52 + kExponentBias);
   auto m = std::bit_cast<double>(
       (bits & kMantissaMask) | (std::uint64_t{kExponentBias} << kMantissaBits));
   if (m > std::numbers::sqrt2) {
@@ -78,7 +86,10 @@ double Log(double x) {
   return e * kLn2High + (2 * s * Polynomial(s * s, kSeries) + e * kLn2Low);
 }
 
-double NormCdf(double x) {
+constexpr double kTailLimit = 7.07106781186547;
+
+// NormCdf(-a) for a in [0, kTailLimit).
+inline double TailInRange(double a) {
   // Hart's approximation as given by West, "Better approximations to cumulative
   // normal functions" (2005).
   static constexpr std::array<double, 7> kNumerator = {
@@ -88,13 +99,30 @@ double NormCdf(double x) {
       440.413735824752, 793.826512519948,    637.333633378831,
       296.564248779674, 86.7807322029461,    16.064177579207,
       1.75566716318264, 8.83883476483184e-02};
+  return ExpInRange(-a * a / 2) * Polynomial(a, kNumerator) /
+         Polynomial(a, kDenominator);
+}
+
+constexpr double kInverseSqrt2Pi = 0.3989422804014327;
+
+}  // namespace
+
+double Exp(double x) {
+  SL_DCHECK(x <= 700);
+  return x < -700 ? 0 : ExpInRange(x);
+}
+
+double Log(double x) {
+  SL_DCHECK(x > 0);
+  return LogInRange(x);
+}
+
+double NormCdf(double x) {
   constexpr double kSqrt2Pi = 2.506628274631;
-  constexpr double kSeriesLimit = 7.07106781186547;
   const double a = std::fabs(x);
   double tail = 0;
-  if (a < kSeriesLimit) {
-    tail = Exp(-a * a / 2) * Polynomial(a, kNumerator) /
-           Polynomial(a, kDenominator);
+  if (a < kTailLimit) {
+    tail = TailInRange(a);
   } else if (a < 37) {
     const double fraction = a + 1 / (a + 2 / (a + 3 / (a + 4 / (a + 0.65))));
     tail = Exp(-a * a / 2) / fraction / kSqrt2Pi;
@@ -102,9 +130,28 @@ double NormCdf(double x) {
   return x > 0 ? 1 - tail : tail;
 }
 
-double NormPdf(double x) {
-  constexpr double kInverseSqrt2Pi = 0.3989422804014327;
-  return kInverseSqrt2Pi * Exp(-x * x / 2);
+double NormPdf(double x) { return kInverseSqrt2Pi * Exp(-x * x / 2); }
+
+void Log(std::span<const double> x, std::span<double> results) {
+  for (std::size_t i = 0; i < x.size(); ++i) results[i] = LogInRange(x[i]);
+}
+
+void NormCdf(std::span<const double> x, std::span<double> results) {
+  for (std::size_t i = 0; i < x.size(); ++i) {
+    const double tail = TailInRange(std::fabs(x[i]));
+    results[i] = x[i] > 0 ? 1 - tail : tail;
+  }
+  // Few values are so far out.
+  for (std::size_t i = 0; i < x.size(); ++i)
+    if (std::fabs(x[i]) >= kTailLimit) results[i] = NormCdf(x[i]);
+}
+
+void NormPdf(std::span<const double> x, std::span<double> results) {
+  for (std::size_t i = 0; i < x.size(); ++i) {
+    const double exponent = -x[i] * x[i] / 2;
+    const double power = ExpInRange(exponent);
+    results[i] = kInverseSqrt2Pi * (exponent < -700 ? 0 : power);
+  }
 }
 
 double NormInv(double p) {
