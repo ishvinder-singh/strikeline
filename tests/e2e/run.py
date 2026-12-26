@@ -14,6 +14,7 @@ import os
 import resource
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -157,6 +158,24 @@ class Run:
         """What its last process has printed up to now."""
         return (self.directory / f"{program}{len(self.files[program])}.txt").read_text()
 
+    def wait_until(self, program, happened, what):
+        """Until the last journal of a program shows it. The journal may still grow."""
+        path = self.files[program][-1]
+
+        def shows():
+            try:
+                return happened(list(Journal(path.read_bytes())))
+            except (FileNotFoundError, struct.error):  # it has not begun
+                return False
+
+        wait_until(shows, what)
+
+    def wait_for_quotes(self):
+        self.wait_until("maker", quotes, "the market maker does not quote")
+
+    def wait_for_trade(self):
+        self.wait_until("maker", trades, "the market maker does not trade")
+
     def journals(self, program):
         return [list(Journal(path.read_bytes())) for path in self.files[program]]
 
@@ -171,6 +190,38 @@ class Run:
         print("   ", ", ".join(f"{name} {value}" for name, value in found.items() if name != "errors"))
         assert found["errors"] == [], "\n".join(found["errors"])
         return found
+
+
+def wait_until(happened, otherwise):
+    limit = time.monotonic() + 15
+    while not happened():
+        check(time.monotonic() < limit, otherwise)
+        time.sleep(0.1)
+
+
+def since_last_connection(records):
+    """The records of the market maker since it was offline, beginning with its first quotes."""
+    states = [(i, record.fields["state"]) for i, record in enumerate(records) if record.name == "MakerStateChange"]
+    offline = max((i for i, state in states if state == OFFLINE), default=0)
+    begin = next((i for i, state in states if i > offline and state == QUOTING), len(records))
+    return records[begin:]
+
+
+def quotes(records):
+    return len(since_last_connection(records)) > 0
+
+
+def trades(records):
+    return any(is_fill(record) for record in since_last_connection(records))
+
+
+def is_silent(records):
+    """Whether a feed has been silent since then."""
+    return any(record.name == "SilenceStarted" for record in since_last_connection(records))
+
+
+def is_fill(record):
+    return record.name == "ResponseReceived" and record.fields["message_type"] == FILL
 
 
 def stop(process):
@@ -197,7 +248,7 @@ def check_activity(found, needed=("trades", "hedges", "mass_quotes", "audits", "
 
 def fills_of(records):
     """What the exchange has told the market maker, by number."""
-    fills = [r.fields for r in records if r.name == "ResponseReceived" and r.fields["message_type"] == FILL]
+    fills = [record.fields for record in records if is_fill(record)]
     numbers = [fill["seq"] for fill in fills]
     check(numbers == sorted(set(numbers)), "a fill came twice or in the wrong order")
     return {fill["seq"]: fill for fill in fills}
@@ -260,16 +311,21 @@ def resting_quotes(records):
     return sum(qty > 0 for qty in quotes.values())
 
 
+def connection_changes(records):
+    """Their places."""
+    return [i for i, record in enumerate(records) if record.name == "ConnectionChange"]
+
+
 def maker_kill(run, network):
     run.settings += BUSY
     world = run.start_world(20)
     maker = run.start_maker()
-    time.sleep(3)
+    run.wait_for_trade()
     maker.kill()
     maker.wait()
-    time.sleep(1)
+    run.wait_until("world", lambda records: len(connection_changes(records)) == 2, "the exchange has not noticed")
     maker = run.start_maker()
-    time.sleep(4)
+    run.wait_for_trade()
     stop(maker)
     stop(world)
     found = run.verify()
@@ -277,24 +333,21 @@ def maker_kill(run, network):
     check(found["logons"] == 2, f"{found['logons']} logons")
 
     [records] = run.journals("world")
-    closed = [i for i, record in enumerate(records) if record.name == "ConnectionChange"][1]
+    closed = connection_changes(records)[1]
     check(resting_quotes(records[:closed]) > 0, "it had no quotes when it was killed")
     first, second = run.journals("maker")
-    fills = [record for record in second if record.name == "ResponseReceived" and record.fields["message_type"] == FILL]
-    check(len(fills) > 0, "the second market maker has heard of no fill")
-    states = [record.fields["state"] for record in second if record.name == "MakerStateChange"]
-    check(QUOTING in states, "the second market maker does not quote")
+    check(fills_of(first).items() <= fills_of(second).items(), "the second market maker has not heard of all fills")
 
 
 def world_restart(run, network):
     run.settings += BUSY
     world = run.start_world(20)
     maker = run.start_maker()
-    time.sleep(3)
+    run.wait_for_trade()
     stop(world)
     time.sleep(PAUSE)
     world = run.start_world(20)
-    time.sleep(5)
+    run.wait_for_trade()
     stop(maker)
     stop(world)
     found = run.verify()
@@ -332,12 +385,12 @@ def world_crash(run, network):
     run.settings += BUSY
     world = run.start_world(20)
     maker = run.start_maker()
-    time.sleep(3)
+    run.wait_for_trade()
     world.kill()
     world.wait()
     time.sleep(PAUSE)
     world = run.start_world(20)
-    time.sleep(3)
+    run.wait_for_trade()
     stop(maker)
     stop(world)
     check_return(run)
@@ -351,10 +404,10 @@ def restart_both(run, network):
     for _ in range(2):
         world = run.start_world(20)
         maker = run.start_maker()
-        time.sleep(3)
+        run.wait_for_trade()
         stop(maker)
         stop(world)
-    # 3 s may be too short for a hedge.
+    # The first trades may need no hedge.
     check_activity(run.verify(), needed=("trades", "mass_quotes", "replayed_messages", "own_orders"))
     first, second = map(fills_of, run.journals("maker"))
     check(len(first) > 0, "the first market maker has not traded")
@@ -379,13 +432,13 @@ def full_disk(run, network):
     time.sleep(PAUSE)
     for _ in range(2):
         world = run.start_world(20)
-        time.sleep(3)
+        run.wait_for_trade()
         stop(world)
         time.sleep(PAUSE)
     stop(maker)
     world = run.start_world(20)
     maker = run.start_maker()
-    time.sleep(2)
+    run.wait_for_quotes()
     stop(maker)
     stop(world)
     first, second = run.journals("maker")
@@ -402,7 +455,10 @@ def world_forgets(run, network):
     for flow in (["world.taker_rate=0", "world.snipers=0"], []):
         world = run.start_world(20, "live.state_file=", *flow)
         maker = run.start_maker()
-        time.sleep(3)
+        if flow:
+            run.wait_for_quotes()
+        else:
+            run.wait_for_trade()
         stop(world)
         world = run.start_world(20, "live.state_file=")
         check(maker.wait(timeout=5) == 1, "the kill switch has not acted")
@@ -417,9 +473,9 @@ def network_outage(run, network):
     outage = 11
     world = run.start_world(30)
     maker = run.start_maker()
-    time.sleep(2)
+    run.wait_for_quotes()
     network.cut(outage)
-    time.sleep(3)
+    run.wait_for_quotes()
     stop(maker)
     stop(world)
     [records] = run.journals("maker")
@@ -440,7 +496,7 @@ def slow_network(run, network):
     network.delay(60)
     world = run.start_world(10, "world.taker_rate=0", "world.snipers=0")
     maker = run.start_maker()
-    time.sleep(6)
+    time.sleep(6)  # it must not connect again in this time
     stop(maker)
     stop(world)
     found = run.verify()
@@ -468,7 +524,7 @@ def tiny_send_buffer(run, network):
 def clean_shutdown(run, network):
     world = run.start_world(10)
     maker = run.start_maker()
-    time.sleep(3)
+    run.wait_for_quotes()
     stop(maker)
     stop(world)
     found = run.verify()
@@ -484,7 +540,7 @@ def clean_shutdown(run, network):
     answers = {record.fields["request_seq"] for record in last if record.name == "ResponseReceived"}
     check(deletions & answers, "it has not waited for the confirmation of the deletion")
     [records] = run.journals("world")
-    closed = [i for i, record in enumerate(records) if record.name == "ConnectionChange"][1]
+    closed = connection_changes(records)[1]
     check(resting_quotes(records[:closed]) == 0, "quotes were left when the market maker went")
 
 
@@ -493,7 +549,7 @@ def hot_thread_syscalls(run, network):
     show up."""
     world = run.start_world(10)
     maker = run.start_maker()
-    time.sleep(1)
+    run.wait_for_quotes()
     counts = run.directory / "strace.txt"
     # Without "-f", it follows only the thread with this number, which is the main one.
     tracer = subprocess.Popen(["strace", "-c", "-o", str(counts), "-p", str(maker.pid)], stderr=subprocess.DEVNULL)
@@ -670,12 +726,10 @@ def afxdp_kill_leaves_no_program(run, network):
     world = run.start_world(20)
     maker = run.start_maker()
     wait_for_receiver(run, maker)
-    time.sleep(1)
     check(network.filter_is_attached(), "there was no filter while the market maker ran")
     maker.kill()
     maker.wait()
-    time.sleep(0.5)
-    check(not network.filter_is_attached(), "the filter is still there")
+    wait_until(lambda: not network.filter_is_attached(), "the filter is still there")
     stop(world)
 
 
@@ -713,7 +767,7 @@ def afxdp_checks_queues(run, network):
     world = run.start_world(20)
     maker = run.start_maker()
     wait_for_receiver(run, maker)
-    time.sleep(1)
+    run.wait_for_quotes()
     stop(maker)
     stop(world)
 
@@ -742,9 +796,9 @@ def afxdp_notices_a_moved_feed(run, network):
     world = run.start_world(20)
     maker = run.start_maker()
     wait_for_receiver(run, maker)
-    time.sleep(1)
+    run.wait_for_quotes()
     network.use_queue(1)
-    time.sleep(1)
+    run.wait_until("maker", is_silent, "it still gets the feed")
     stop(maker)
     stop(world)
     try:
@@ -765,7 +819,7 @@ def afxdp_without_driver(run, network):
     run.settings += BUSY
     world = run.start_world(20)
     maker = run.start_maker()
-    time.sleep(5)
+    run.wait_for_trade()
     stop(maker)
     stop(world)
     found = run.verify()
@@ -803,7 +857,7 @@ def afxdp_overflow(run, network):
     run.settings += BUSY
     world = run.start_world(20)
     maker = run.start_maker()
-    time.sleep(2)
+    run.wait_for_trade()
     for seconds in (4, 1):
         maker.send_signal(signal.SIGSTOP)
         time.sleep(seconds)
