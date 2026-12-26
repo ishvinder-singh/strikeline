@@ -31,6 +31,17 @@ class FixedQueue {
     return items_[first_];
   }
 
+  [[nodiscard]] T& back() {
+    SL_CHECK(!empty());
+    return items_[Wrap(first_ + size_ - 1)];
+  }
+
+  // The item that entered as number `position` of those in the queue, from 0.
+  [[nodiscard]] const T& operator[](std::size_t position) const {
+    SL_CHECK(position < size_);
+    return items_[Wrap(first_ + position)];
+  }
+
   void clear() { size_ = 0; }
 
   [[nodiscard]] bool empty() const { return size_ == 0; }

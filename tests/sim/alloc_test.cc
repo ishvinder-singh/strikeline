@@ -15,12 +15,11 @@ TEST(Alloc, CoreDoesNotAllocateAfterStart) {
                                    "reserve_delete", "cost_based"}) {
     for (const char* const profile : {"calm", "hostile"}) {
       SimInput input;
-      input.config.world.surface_sd = 0;
       input.config.world.duration = 10 * kSecond;
-      input.config.maker.vol_source = "true";
       input.config.maker.policy = policy;
       input.config.maker.protection_window = 100 * kMillisecond;
-      input.faults = DrawFaults(profile, 1, input.config.world.duration);
+      input.faults =
+          DrawFaults(profile, 1, input.config.world.duration, /*fits=*/true);
       MakerClient client(input.config);
       Simulator simulator(input, client);
       core_allocations = 0;

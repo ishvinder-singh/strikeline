@@ -30,27 +30,43 @@ class Options:
         start, steps = int(world["start_price"]), [int(s) for s in numbers["strike_step"]]
         centre = (start + steps[0] // 2) // steps[0] * steps[0]
         half = int(world["strikes"]) // 2
+        self.years = [days / 365 for days in numbers["expiry_days"]]
         for i, (days, step) in enumerate(zip(numbers["expiry_days"], steps, strict=True)):
             for j in range(-half, half + 1):
                 for is_call in (True, False):
                     self.contracts.append((centre + j * step, days / 365, numbers[f"surface_{i + 1}"], is_call))
+
+    def volatility_errors(self, future, expiry, curve):
+        """At each strike, in percentage points."""
+        for strike, years, true_curve, is_call in self.contracts:
+            if is_call and years == self.years[expiry]:
+                k = math.log(strike / future)
+                found = math.sqrt(svi(curve, k) / years)
+                yield 100 * abs(found - math.sqrt(self._variance(true_curve, years, k) / years))
 
     def values(self, future):
         """In the order of the IDs, which start at 1."""
         return [None] + [self._value(future, *contract) for contract in self.contracts]
 
     def _value(self, future, strike, years, curve, is_call):
-        a, b, rho, m, sigma = curve
         k = math.log(strike / future)
-        variance = self.factor * (a + b * (rho * (k - m) + math.hypot(k - m, sigma)))
-        if self.bumped:
-            variance = (math.sqrt(variance / years) + 0.01 * math.tanh(k / 0.1)) ** 2 * years
-        deviation = math.sqrt(variance)
+        deviation = math.sqrt(self._variance(curve, years, k))
         d1 = -k / deviation + deviation / 2
         d2 = d1 - deviation
         if is_call:
             return future * normal(d1) - strike * normal(d2)
         return strike * normal(-d2) - future * normal(-d1)
+
+    def _variance(self, curve, years, k):
+        variance = self.factor * svi(curve, k)
+        if self.bumped:
+            variance = (math.sqrt(variance / years) + 0.01 * math.tanh(k / 0.1)) ** 2 * years
+        return variance
+
+
+def svi(curve, k):
+    a, b, rho, m, sigma = curve
+    return a + b * (rho * (k - m) + math.hypot(k - m, sigma))
 
 
 def is_numbers(text):
@@ -77,6 +93,8 @@ def calculate(journal):
     result = dict.fromkeys(
         ["ordinary_trades", "ordinary_contracts", "ordinary_edge", "sniper_trades", "sniper_contracts", "sniper_edge"], 0
     )
+    result |= {"sent_sides": 0, "rejected_sides": 0, "fits": 0, "rejected_fits": 0}
+    vol_errors = []
     result |= {"hedge_contracts": 0, "hedge_ticks": 0, "gaps": 0, "gaps_while_quoting": 0}
     result |= {"duration": duration, "sides": 2 * len(options.contracts)}
     result |= {"live_time": 0, "good_live_time": 0}
@@ -92,6 +110,8 @@ def calculate(journal):
 
     for record in journal:
         fields = record.fields
+        if record.name == "RequestHandled" and fields["participant"] == MAKER and fields["reject_reason"] == 0:
+            result["rejected_sides"] += fields["rejected_sides"]
         result["live_time"] += (record.time - now) * len(quotes)
         result["good_live_time"] += (record.time - now) * (len(quotes) - len(stale))
         now = record.time
@@ -111,6 +131,14 @@ def calculate(journal):
                 quotes[quote] = fields["price"]
                 if is_stale(quote):
                     stale.add(quote)
+        elif record.name == "QuoteSent":
+            result["sent_sides"] += (fields["bid_qty"] > 0) + (fields["ask_qty"] > 0)
+        elif record.name == "FitDone":
+            result["fits"] += 1
+            result["rejected_fits"] += fields["outcome"] != 0
+        elif record.name == "CurveAccepted":
+            curve = [fields[name] for name in ("a", "b", "rho", "m", "sigma")]
+            vol_errors += options.volatility_errors(future, fields["expiry"], curve)
         elif record.name == "MakerStateChange":
             is_quoting = fields["state"] == QUOTING
         elif record.name == "GapOpened" and record.actor == HOT_PATH:
@@ -145,6 +173,8 @@ def calculate(journal):
         episodes.append(duration - start)
         hits += is_hit
 
+    result |= {"mean_vol_error": sum(vol_errors) / len(vol_errors) if vol_errors else 0.0}
+    result |= {"largest_vol_error": max(vol_errors, default=0.0)}
     episodes.sort()
     result |= {"stale_time": sum(episodes), "episodes": len(episodes), "hit_episodes": hits}
     for name, percent in (("median_episode", 50), ("p99_episode", 99), ("longest_episode", 100)):

@@ -102,6 +102,36 @@ TEST(Faults, ProfilesDrawTheirFaults) {
   EXPECT_GT(longest_burst, 190);
 }
 
+// A market maker with another source of the volatility has the same faults, so
+// that the two can be compared.
+TEST(Faults, OnlyAFitCanHaveNoResults) {
+  constexpr TimeNs kDuration = 20 * kSecond;
+  int count = 0;
+  TimeNs longest = 0;
+  for (std::uint64_t seed = 1; seed <= 2'000; ++seed) {
+    std::vector<Fault> faults =
+        DrawFaults("hostile", seed, kDuration, /*fits=*/true);
+    ASSERT_TRUE(std::ranges::is_sorted(faults, {}, &Fault::start));
+    for (const Fault& fault : faults) {
+      if (fault.type != FaultType::kNoFit) continue;
+      ++count;
+      longest = std::max(longest, fault.duration);
+      ASSERT_LT(fault.start, kDuration / 2);
+      std::vector<Fault> read;
+      ASSERT_EQ(ReadFaults(Describe(fault), read), "");
+      ASSERT_EQ(read[0], fault);
+    }
+    std::erase_if(faults,
+                  [](const Fault& f) { return f.type == FaultType::kNoFit; });
+    ASSERT_EQ(faults, DrawFaults("hostile", seed, kDuration));
+    ASSERT_EQ(DrawFaults("lossy", seed, kDuration, /*fits=*/true),
+              DrawFaults("lossy", seed, kDuration));
+  }
+  EXPECT_NEAR(count, 1'000, 100);
+  EXPECT_LE(longest, 5 * kSecond);
+  EXPECT_GT(longest, 4'900 * kMillisecond);
+}
+
 TEST(Faults, ShrinksToTheFaultsThatAreNeeded) {
   std::vector<Fault> faults;
   faults.reserve(10);

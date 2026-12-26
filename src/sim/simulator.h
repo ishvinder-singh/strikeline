@@ -19,7 +19,7 @@
 #include "exchange/exchange_sink.h"
 #include "journal/journal.h"
 #include "journal/records.h"
-#include "pricing/vol_surface.h"
+#include "maker/path_messages.h"
 #include "protocol/feed_messages.h"
 #include "sim/faults.h"
 #include "sim/invariants.h"
@@ -87,7 +87,7 @@ class Simulator final : private ExchangeSink, private ClientSink {
     kPacket,       // reaches the client
     kClientBytes,  // reach the client
     kClientEnd,    // the client learns that its connection has ended
-    kSurface,      // reaches the client
+    kSurface,      // reaches the client: the true one or that of its fit
     kDeparture,    // a message leaves the client
     kClientClose,  // the client ends its connection
     kConnected,
@@ -138,7 +138,7 @@ class Simulator final : private ExchangeSink, private ClientSink {
   void HandClientInput(const Event& input);
   void RestartClient();
   // The one that the client may know, or null.
-  [[nodiscard]] std::optional<VolSurface> SurfaceForClient() const;
+  [[nodiscard]] std::optional<SurfaceUpdate> SurfaceForClient() const;
   std::size_t StoreBytes(std::span<const std::byte> bytes);
   // Sends bytes over a connection, `type` says to which end.
   void SendBytes(EventType type, ConnectionId connection,
@@ -172,6 +172,7 @@ class Simulator final : private ExchangeSink, private ClientSink {
   // ClientSink
   void Send(std::span<const std::byte> message) override;
   void CloseConnection() override;
+  void SendSurface(const SurfaceUpdate& update) override;
 
   SimInput input_;
   SimClient& client_;
@@ -188,8 +189,10 @@ class Simulator final : private ExchangeSink, private ClientSink {
   std::vector<std::vector<std::byte>> buffers_;  // used again and again
   std::vector<std::size_t> free_buffers_;
 
-  std::deque<Event> client_inputs_;    // that wait for the client
-  TimeNs client_free_ = 0;             // when it has finished its work
+  std::deque<Event> client_inputs_;  // that wait for the client
+  TimeNs client_free_ = 0;           // when it has finished its work
+  TimeNs client_start_ = 0;          // of its process
+  TimeNs no_fit_until_ = 0;
   std::vector<std::size_t> outgoing_;  // buffers with its latest messages
   bool client_repriced_ = false;       // during its latest work
   bool client_closes_ = false;

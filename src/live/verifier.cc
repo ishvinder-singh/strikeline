@@ -5,9 +5,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -21,6 +23,7 @@
 #include "journal/records.h"
 #include "live/wire_log.h"
 #include "maker/hot_path.h"
+#include "maker/path_messages.h"
 #include "protocol/feed_decoder.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
@@ -88,8 +91,7 @@ void Verifier::AddWorldJournal(const JournalReader& journal) {
         OnMatch(record.time, BodyOf<MatchMade>(record));
         break;
       case RecordType::kQuoteChange:
-        if (all_deleted_ && BodyOf<QuoteChange>(record).open_qty > 0)
-          Fail("delete_all", record.time, "a quote appears");
+        OnQuoteChange(record.time, BodyOf<QuoteChange>(record));
         break;
       case RecordType::kConnectionChange:
         // The end of the connection also deletes all quotes.
@@ -105,6 +107,28 @@ void Verifier::AddWorldJournal(const JournalReader& journal) {
         break;
     }
   }
+}
+
+void Verifier::OnQuoteChange(TimeNs now, const QuoteChange& change) {
+  if (all_deleted_ && change.open_qty > 0)
+    Fail("delete_all", now, "a quote appears");
+  // A new order has the highest ID. No order leaves 0.
+  const OrderId last = quotes_.empty() ? 0 : quotes_.back().last;
+  if (change.order_id <= last) return;
+  if (!quotes_.empty() && change.order_id == last + 1) {
+    quotes_.back().last = change.order_id;
+  } else {
+    quotes_.push_back({.first = change.order_id, .last = change.order_id});
+  }
+}
+
+bool Verifier::AreQuotes(const OwnOrders& orders) const {
+  // The journal of a killed world may lack the last ones.
+  if (quotes_.empty() || orders.last > quotes_.back().last) return true;
+  const auto after = std::upper_bound(
+      quotes_.begin(), quotes_.end(), orders.first,
+      [](OrderId id, const OwnOrders& quotes) { return id < quotes.first; });
+  return after != quotes_.begin() && std::prev(after)->last >= orders.last;
 }
 
 void Verifier::OnRequest(TimeNs now, const RequestHandled& request) {
@@ -181,8 +205,15 @@ void Verifier::AddMakerJournal(const JournalReader& journal) {
     packets.clear();
   };
   std::uint32_t epoch = 0;
+  std::uint32_t doubtful_fits = 0;  // up to the last fit
   for (std::size_t i = 0; i < journal.size(); ++i) {
     const Record record = journal[i];
+    if (record.type == RecordType::kFitDone) {
+      const auto fit = BodyOf<FitDone>(record);
+      ++counts_.fits;
+      if (fit.outcome == FitOutcome::kAccepted) ++counts_.accepted_fits;
+      doubtful_fits = fit.doubtful_fits;
+    }
     if (record.actor != Actor::kHotPath) continue;
     switch (record.type) {
       case RecordType::kResponseReceived: {
@@ -240,6 +271,7 @@ void Verifier::AddMakerJournal(const JournalReader& journal) {
     }
   }
   end_epoch();
+  counts_.doubtful_fits += doubtful_fits;
 }
 
 void Verifier::OnQuoteSent(TimeNs now, const QuoteSent& quote) {
@@ -281,6 +313,31 @@ void Verifier::AddWireLog(std::span<const std::byte> entries) {
           snapshots_[{header.epoch, last_seq}] = message.book_digest;
       }
     });
+  }
+}
+
+void Verifier::AddFitLog(std::span<const std::byte> entries) {
+  WireLogReader log(entries);
+  std::optional<TimeNs> told_of_others_at;
+  bool lacked_room = false;
+  while (const auto entry = log.Next()) {
+    OwnOrders orders;
+    lacked_room |= entry->header.kind == WireKind::kOwnOrdersMissing;
+    if (entry->header.kind != WireKind::kOwnOrders ||
+        entry->bytes.size() != sizeof(orders)) {
+      continue;
+    }
+    std::memcpy(&orders, entry->bytes.data(), sizeof(orders));
+    if (orders.empty()) continue;
+    counts_.own_orders += static_cast<std::int64_t>(orders.last) -
+                          static_cast<std::int64_t>(orders.first) + 1;
+    if (!told_of_others_at && !AreQuotes(orders))
+      told_of_others_at = entry->header.time;
+  }
+  // Without room, one range replaces several and covers what lies between them.
+  if (told_of_others_at && !lacked_room) {
+    Fail("own_orders", *told_of_others_at,
+         "the fit path takes orders of others for its own");
   }
 }
 

@@ -37,7 +37,8 @@ constexpr std::string_view kUsage =
 
   --set     replaces a value of the scenario file
   --seeds   runs the scenario once with each of these seeds
-  --draw    each seed also draws the policy, the limits and the delays
+  --draw    each seed also draws the policy, the limits, the delays and, instead
+            of a fitted volatility, whether the market maker knows it
   --shrink  if a run fails, looks for the faults that it needs to fail
   --results prints one line of JSON per run: the seed, the hash of the journal
             and how the market maker did. The books are not compared with those
@@ -199,7 +200,8 @@ int Main(std::span<char* const> arguments) {
     if (input.config.faults_file.empty()) {
       input.faults =
           DrawFaults(input.config.profile, static_cast<std::uint64_t>(seed),
-                     input.config.world.duration);
+                     input.config.world.duration,
+                     input.config.maker.vol_source == "fitted");
     }
     const bool is_good = options.results
                              ? PrintResults(input)

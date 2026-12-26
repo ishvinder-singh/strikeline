@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -28,6 +30,7 @@ namespace {
 
 using ::testing::Contains;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::StartsWith;
 
 // Its journal holds the records of both programs, so it serves as that of
@@ -35,6 +38,7 @@ using ::testing::StartsWith;
 struct RecordedRun {
   SimConfig config;
   std::vector<std::byte> log;
+  std::vector<std::byte> fit_log;
   std::vector<Record> records;
 };
 
@@ -47,9 +51,11 @@ RecordedRun Simulate() {
   Simulator simulator(input, client);
   simulator.Run();
   EXPECT_FALSE(simulator.violation());
-  EXPECT_EQ(client.logs().size(), 1u);
-  RecordedRun run{
-      .config = input.config, .log = client.logs().front(), .records = {}};
+  EXPECT_EQ(client.hot_logs().size(), 1u);
+  RecordedRun run{.config = input.config,
+                  .log = client.hot_logs().front(),
+                  .fit_log = client.fit_logs().front(),
+                  .records = {}};
   const auto journal = JournalReader::Open(simulator.journal());
   if (!journal) return run;
   for (std::size_t i = 0; i < journal->size(); ++i)
@@ -73,6 +79,7 @@ Verifier Verify(const RecordedRun& run,
     verifier.AddMakerJournal(*journal);
   }
   verifier.AddWireLog(run.log);
+  verifier.AddFitLog(run.fit_log);
   verifier.Finish();
   return verifier;
 }
@@ -101,7 +108,8 @@ std::vector<std::string> ErrorsAfter(const RecordedRun& run,
 }
 
 TEST(Verifier, FindsNothingInAGoodRun) {
-  const Verifier verifier = Verify(Simulate(), [](Record&) { return true; });
+  const RecordedRun run = Simulate();
+  const Verifier verifier = Verify(run, [](Record&) { return true; });
   EXPECT_THAT(verifier.errors(), IsEmpty());
   const Verifier::Counts& counts = verifier.counts();
   EXPECT_GT(counts.trades, 20);
@@ -111,6 +119,23 @@ TEST(Verifier, FindsNothingInAGoodRun) {
   EXPECT_GT(counts.packets, 1'000);
   EXPECT_EQ(counts.logons, 1);
   EXPECT_EQ(counts.epochs, 1);
+  EXPECT_GT(counts.accepted_fits, 20);
+  EXPECT_EQ(counts.doubtful_fits, 0);
+  std::set<OrderId> quotes;
+  for (const Record& record : run.records) {
+    if (record.type != RecordType::kQuoteChange) continue;
+    if (const OrderId id = BodyOf<QuoteChange>(record).order_id; id != 0)
+      quotes.insert(id);
+  }
+  EXPECT_EQ(counts.own_orders, std::ssize(quotes));
+}
+
+// The journal of a killed world lacks its last records.
+TEST(Verifier, AcceptsOwnOrdersAfterTheEndOfTheJournal) {
+  const Verifier verifier = Verify(Simulate(), [](Record& record) {
+    return record.type != RecordType::kQuoteChange || record.time < 4 * kSecond;
+  });
+  EXPECT_THAT(verifier.errors(), Not(Contains(StartsWith("own_orders"))));
 }
 
 TEST(Verifier, NoticesEveryKindOfError) {
@@ -142,6 +167,12 @@ TEST(Verifier, NoticesEveryKindOfError) {
                                                   kMaker;
                                      }),
               Contains(StartsWith("max_position")));
+  EXPECT_THAT(ErrorsAfter<QuoteChange>(run,
+                                       [](QuoteChange& change) {
+                                         change.order_id += 1'000'000;
+                                         return change.order_id > 1'000'100;
+                                       }),
+              Contains(StartsWith("own_orders")));
   EXPECT_THAT(ErrorsAfter<QuoteSent>(run,
                                      [](QuoteSent& quote) {
                                        quote.ask_price = quote.bid_price;

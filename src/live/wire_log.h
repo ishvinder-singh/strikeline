@@ -15,9 +15,9 @@
 
 namespace strikeline {
 
-// A wire log holds everything that a market maker's hot path was given, and
-// everything that it sent. Fed with the same input, another hot path must send
-// the same bytes.
+// A wire log holds everything that the hot path or the fit path of a market
+// maker was given, and everything that it sent. Fed with the same input,
+// another one must send the same.
 //
 // The file begins like a journal, with the magic below. Entries follow, each
 // made of a header, its bytes, and zeros up to a multiple of the size of a
@@ -26,17 +26,23 @@ inline constexpr std::string_view kWireLogMagic = "SLWIRE01";
 
 enum class WireKind : std::uint8_t {
   // Input
-  kStart = 1,  // the hot path was made
+  kStart = 1,  // the path was made
   kFeedPacket = 2,
   kOrderBytes = 3,
   kTimer = 4,
   kConnected = 5,
   kDisconnected = 6,
-  kSurface = 7,  // the one of the configuration
+  kSurface = 7,  // a SurfaceUpdate, as it lies in memory
   kKill = 8,
   // Output
   kMessageSent = 9,
   kConnectionClosed = 10,
+  // Input of the fit path, which also gets packets and timers
+  kOwnOrders = 11,          // an OwnOrders, as it lies in memory
+  kOwnOrdersMissing = 12,   // the hot path has orders that it has not told of
+  kOwnOrdersComplete = 13,  // it has told of them now
+  // Output of the fit path
+  kSurfaceSent = 14,  // a SurfaceUpdate
 };
 
 struct WireHeader {

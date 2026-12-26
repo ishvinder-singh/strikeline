@@ -32,8 +32,8 @@ def gtest(program, name):
 
 
 def simulate(scenario):
-    """Runs in the source directory of the copy."""
-    return "tests/dst", (f"scenarios/{scenario}.ini", "hostile", "1-16")
+    """Runs in the source directory of the copy. CTest uses the same seeds."""
+    return "tests/dst", (f"scenarios/{scenario}.ini", "hostile", "1-30")
 
 
 def fuzz(name):
@@ -125,6 +125,24 @@ MUTATIONS = {
         "  blindness_is_done_ = false;\n  has_sight_ = true;",
         "  blindness_is_done_ = false;\n  delete_again_at_ = kNever;\n  has_sight_ = true;",
         *gtest("maker_test", "Budget.DeleteAllIsRepeated"),
+    ),
+    "fit_includes_own_quotes": Mutation(
+        "src/maker/fit_inputs.cc",
+        "    if (own.Find(order.id)) return;",
+        "    static_cast<void>(own);",
+        *gtest("maker_test", "FitPath.IgnoresOwnQuotes"),
+    ),
+    "fit_path_does_not_learn_of_own_orders": Mutation(
+        "src/sim/maker_client.cc",
+        "    fit_path_.OnOwnOrders(orders);",
+        "    static_cast<void>(orders);",
+        *simulate("stress"),
+    ),
+    "fit_skips_the_butterfly_check": Mutation(
+        "src/maker/fit_path.cc",
+        "  if (!HasNoButterflyArbitrage(curve, low, high))\n    return FitOutcome::kButterflyArbitrage;\n",
+        "",
+        *gtest("maker_test", "Svi.RejectsArbitrage"),
     ),
 }
 

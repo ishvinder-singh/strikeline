@@ -78,7 +78,7 @@ constexpr std::array kRequest = {SL_FIELD(RequestHandled, participant),
                                  SL_FIELD(RequestHandled, window_used),
                                  SL_FIELD(RequestHandled, message_type),
                                  SL_FIELD(RequestHandled, reject_reason),
-                                 SL_FIELD(RequestHandled, zero)};
+                                 SL_FIELD(RequestHandled, rejected_sides)};
 constexpr std::array kQuoteChange = {
     SL_FIELD(QuoteChange, order_id),   SL_FIELD(QuoteChange, participant),
     SL_FIELD(QuoteChange, price),      SL_FIELD(QuoteChange, open_qty),
@@ -148,6 +148,15 @@ constexpr std::array kHedgeSent = {
     SL_FIELD(HedgeSent, zero),      SL_FIELD(HedgeSent, zero2),
     SL_FIELD(HedgeSent, zero3)};
 constexpr std::array kKillSwitch = {SL_FIELD(KillSwitch, reason)};
+constexpr std::array kFitDone = {
+    SL_FIELD(FitDone, future),  SL_FIELD(FitDone, error),
+    SL_FIELD(FitDone, packet),  SL_FIELD(FitDone, doubtful_fits),
+    SL_FIELD(FitDone, options), SL_FIELD(FitDone, expiry),
+    SL_FIELD(FitDone, outcome)};
+constexpr std::array kCurveAccepted = {
+    SL_FIELD(CurveAccepted, a),     SL_FIELD(CurveAccepted, b),
+    SL_FIELD(CurveAccepted, rho),   SL_FIELD(CurveAccepted, m),
+    SL_FIELD(CurveAccepted, sigma), SL_FIELD(CurveAccepted, expiry)};
 constexpr std::array kPacketTiming = {SL_FIELD(PacketTiming, seq),
                                       SL_FIELD(PacketTiming, due),
                                       SL_FIELD(PacketTiming, sending)};
@@ -193,6 +202,8 @@ constexpr std::array kLayouts = {
     LayoutOf<PriceBlocked>("PriceBlocked", kPriceBlocked),
     LayoutOf<HedgeSent>("HedgeSent", kHedgeSent),
     LayoutOf<KillSwitch>("KillSwitch", kKillSwitch),
+    LayoutOf<FitDone>("FitDone", kFitDone),
+    LayoutOf<CurveAccepted>("CurveAccepted", kCurveAccepted),
     LayoutOf<PacketTiming>("PacketTiming", kPacketTiming),
     LayoutOf<ReactionTiming>("ReactionTiming", kReactionTiming),
     LayoutOf<Losses>("Losses", kLosses)};

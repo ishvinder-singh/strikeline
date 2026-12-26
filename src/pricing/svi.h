@@ -16,6 +16,7 @@ struct SviCurve {
   double m = 0;
   double sigma = 0;
 
+  bool operator==(const SviCurve&) const = default;
   [[nodiscard]] double Variance(double k) const;
 };
 

@@ -112,6 +112,7 @@ bool OrderState::OnLogonAck(const LogonAck& message) {
 bool OrderState::OnMassQuoteAck(const MassQuoteAck& message,
                                 std::span<const std::byte> statuses) {
   rejected_.clear();
+  new_order_count_ = 0;
   if (!IsNext(message.request_seq)) return false;
   const Request& request = requests_.front();
   if (request.type != MessageType::kMassQuote ||
@@ -138,6 +139,7 @@ bool OrderState::OnMassQuoteAck(const MassQuoteAck& message,
       if (!Answer(quote_side, status, next_order_id)) is_possible = false;
     }
   }
+  new_order_count_ = next_order_id - message.first_order_id;
   Forget();
   return is_possible;
 }

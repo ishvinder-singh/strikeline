@@ -12,6 +12,7 @@
 #include "journal/records.h"
 #include "maker/maker_config.h"
 #include "maker/order_state.h"
+#include "maker/path_messages.h"
 #include "maker/quoter.h"
 #include "maker/risk.h"
 #include "pricing/contracts.h"
@@ -35,7 +36,7 @@ HotPath::HotPath(const MakerConfig& config, const ExchangeRules& rules,
                .window = rules.throttle_window,
                .jitter_allowance = config.jitter_allowance,
                .backoff = config.throttle_backoff}),
-      quoter_(config, rules.max_quote_entries, contracts.option_count()),
+      quoter_(config, rules.max_quote_entries, contracts),
       edge_rate_(config.initial_edge_rate),
       limits_(config.max_delta, config.max_vega),
       blind_since_(now) {
@@ -85,6 +86,17 @@ void HotPath::NoticeSight(TimeNs now) {
   policy_is_due_ = true;
 }
 
+void HotPath::NoticeOldCurves(TimeNs now) {
+  if (!surface_) return;
+  for (std::size_t i = 0; i < contracts_.expiries().size(); ++i) {
+    const TimeNs end = surface_->good_until[i];
+    const bool is_old = now >= end;
+    if (is_old != is_old_[i]) policy_is_due_ = true;
+    is_old_[i] = is_old;
+    if (!is_old) WakeAt(end);
+  }
+}
+
 void HotPath::Reprice(const VolSurface& surface) {
   prices_.clear();
   for (std::size_t i = 1; i <= contracts_.option_count(); ++i) {
@@ -109,11 +121,13 @@ Quoter::Situation HotPath::SituationAt(TimeNs now) const {
           .limits = limits_,
           .orders = orders_,
           .budget = budget_,
-          .edge_rate = edge_rate_.At(now)};
+          .edge_rate = edge_rate_.At(now),
+          .is_old = is_old_};
 }
 
-bool HotPath::WantsQuote(InstrumentId option, Side side) const {
-  return !prices_.empty() && quoter_.Wants(SituationAt(0), option, side);
+OrderState::Quote HotPath::WantedQuote(InstrumentId option, Side side) const {
+  if (prices_.empty()) return {};
+  return quoter_.Wanted(SituationAt(0), option, side);
 }
 
 void HotPath::TryToStart(TimeNs now) {
@@ -187,6 +201,7 @@ bool HotPath::OnResponse(TimeNs now, std::span<const std::byte> message) {
 
 bool HotPath::OnLogonAck(TimeNs now, const LogonAck& message) {
   is_logged_on_ = true;
+  if (!untold_orders_) untold_orders_.emplace();
   budget_.OnLogon(now, message.window_used);
   if (config_.protection_window > 0) protection_ = Request::kNeeded;
   // With other rules than expected, no limit could be kept.
@@ -241,6 +256,11 @@ bool HotPath::OnQuoteAck(TimeNs now, std::span<const std::byte> message) {
       ack, message.subspan(sizeof(MassQuoteAck), ack.entry_count));
   for (const OrderState::RejectedSide& side : orders_.rejected_sides())
     quoter_.OnRejected(now, side);
+  if (const std::uint64_t count = orders_.new_order_count(); count > 0) {
+    if (!untold_orders_ || untold_orders_->empty())
+      untold_orders_ = {.first = ack.first_order_id};
+    untold_orders_->last = ack.first_order_id + count - 1;
+  }
   return is_possible;
 }
 

@@ -50,18 +50,18 @@ sl_test(world_test LINKS sl_world SOURCES
   world/world_config_test.cc world/world_runner.cc world/world_test.cc)
 
 sl_test(maker_test LINKS sl_sim SOURCES
-  maker/hot_path_test.cc maker/maker_config_test.cc maker/message_budget_test.cc maker/order_state_test.cc
+  maker/fit_path_test.cc maker/hot_path_test.cc maker/maker_config_test.cc maker/message_budget_test.cc maker/order_state_test.cc
   maker/pit.cc maker/quoter_test.cc)
 
 sl_test(sim_test LINKS sl_test_tools sl_scenario SOURCES
-  sim/faults_test.cc sim/feed_listener.cc sim/invariants_test.cc sim/maker_invariants_test.cc sim/network_test.cc
+  sim/faults_test.cc sim/feed_listener.cc sim/fit_test.cc sim/invariants_test.cc sim/maker_invariants_test.cc sim/network_test.cc
   sim/quoting_client.cc sim/results_test.cc sim/simulator_test.cc
   sim/worked_example_test.cc)
 target_compile_definitions(sim_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # The browser has no threads.
 if(NOT EMSCRIPTEN)
-  sl_test(live_test LINKS sl_live sl_scenario SOURCES live/clock_test.cc live/file_test.cc live/reaction_timer_test.cc
+  sl_test(live_test LINKS sl_live sl_scenario SOURCES live/clock_test.cc live/file_test.cc live/path_links_test.cc live/reaction_timer_test.cc
     live/recorder_test.cc live/replay_test.cc live/state_file_test.cc live/verifier_test.cc)
   target_compile_definitions(live_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()
@@ -91,7 +91,7 @@ if(NOT EMSCRIPTEN)
   target_link_libraries(dst PRIVATE sl_scenario sl_reference Threads::Threads)
   set(SL_DST_SEEDS 30 CACHE STRING "Number of simulations for each fault profile")
   foreach(profile calm lossy hostile)
-    add_test(NAME dst.${profile} COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/base.ini ${profile} 1-${SL_DST_SEEDS})
+    add_test(NAME dst.${profile} COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/default.ini ${profile} 1-${SL_DST_SEEDS})
   endforeach()
   add_test(NAME dst.coverage COMMAND dst ${PROJECT_SOURCE_DIR}/scenarios/stress.ini hostile 1-${SL_DST_SEEDS} --coverage)
   # Each uses all processors.
@@ -114,7 +114,7 @@ if(NOT EMSCRIPTEN)
       $<TARGET_FILE:sl_sim_app>)
     set_tests_properties(bench.sim_speed PROPERTIES RUN_SERIAL ON)
   endif()
-  set(scenario ${PROJECT_SOURCE_DIR}/scenarios/base.ini)
+  set(scenario ${PROJECT_SOURCE_DIR}/scenarios/default.ini)
   # Long enough for the check that the feed handlers recover.
   add_test(NAME sl_sim.runs_a_scenario COMMAND sl_sim_app ${scenario} --set world.duration=8s --set sim.profile=hostile
     --seeds 1-3)

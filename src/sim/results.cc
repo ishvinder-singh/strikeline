@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include "journal/records.h"
 #include "maker/hot_path.h"
 #include "pricing/contracts.h"
+#include "pricing/svi.h"
 #include "pricing/vol_surface.h"
 #include "protocol/order_messages.h"
 #include "sim/sim_config.h"
@@ -54,13 +56,26 @@ class Observer {
         break;
       case RecordType::kRequest: {
         const auto request = BodyOf<RequestHandled>(record);
-        if (request.participant == kMaker && request.reject_reason == 0 &&
-            MessageType{request.message_type} ==
-                MessageType::kDeleteAllQuotes) {
+        if (request.participant != kMaker || request.reject_reason != 0) break;
+        results_.rejected_sides += request.rejected_sides;
+        if (MessageType{request.message_type} == MessageType::kDeleteAllQuotes)
           DeleteAll();
-        }
         break;
       }
+      case RecordType::kQuoteSent: {
+        const auto quote = BodyOf<QuoteSent>(record);
+        if (quote.bid_qty > 0) ++results_.sent_sides;
+        if (quote.ask_qty > 0) ++results_.sent_sides;
+        break;
+      }
+      case RecordType::kFitDone:
+        ++results_.fits;
+        if (BodyOf<FitDone>(record).outcome != FitOutcome::kAccepted)
+          ++results_.rejected_fits;
+        break;
+      case RecordType::kCurveAccepted:
+        OnCurve(BodyOf<CurveAccepted>(record));
+        break;
       case RecordType::kMakerStateChange:
         is_quoting_ = MakerState{static_cast<std::uint8_t>(
                           BodyOf<MakerStateChange>(record).state)} ==
@@ -84,6 +99,10 @@ class Observer {
   MakerResults Finish() {
     AdvanceTo(results_.duration);
     if (stale_ > 0) EndEpisode();
+    if (vol_errors_ > 0) {
+      results_.mean_vol_error =
+          vol_error_sum_ / static_cast<double>(vol_errors_);
+    }
     return results_;
   }
 
@@ -188,6 +207,30 @@ class Observer {
     }
   }
 
+  void OnCurve(const CurveAccepted& accepted) {
+    const SviCurve curve{.a = accepted.a,
+                         .b = accepted.b,
+                         .rho = accepted.rho,
+                         .m = accepted.m,
+                         .sigma = accepted.sigma};
+    const auto expiry = static_cast<std::size_t>(accepted.expiry);
+    const double years = contracts_.expiries()[expiry].years;
+    for (std::size_t i = 1; i <= contracts_.option_count(); ++i) {
+      const OptionContract& option =
+          contracts_.option(static_cast<InstrumentId>(i));
+      if (option.expiry != expiry || option.type != OptionType::kCall) continue;
+      const double strike = option.strike.units();
+      const double k = std::log(strike / future_.units());
+      const double error =
+          100 *
+          std::abs(std::sqrt(curve.Variance(k) / years) -
+                   std::sqrt(surface_.Variance(expiry, years, k) / years));
+      ++vol_errors_;
+      vol_error_sum_ += error;
+      results_.largest_vol_error = std::max(results_.largest_vol_error, error);
+    }
+  }
+
   Contracts contracts_;
   VolSurface surface_;
   Price future_ = {};
@@ -201,6 +244,8 @@ class Observer {
   bool is_in_episode_ = false;
   bool episode_is_hit_ = false;
   TimeNs episode_start_ = 0;
+  std::int64_t vol_errors_ = 0;
+  double vol_error_sum_ = 0;
   MakerResults results_;
 };
 
@@ -241,6 +286,12 @@ std::string ToJson(const MakerResults& results) {
   add("sniper_trades", results.sniper_trades);
   add("sniper_contracts", results.sniper_contracts);
   add_real("sniper_edge", results.sniper_edge);
+  add("sent_sides", results.sent_sides);
+  add("rejected_sides", results.rejected_sides);
+  add("fits", results.fits);
+  add("rejected_fits", results.rejected_fits);
+  add_real("mean_vol_error", results.mean_vol_error);
+  add_real("largest_vol_error", results.largest_vol_error);
   add("hedge_contracts", results.hedge_contracts);
   add_real("hedge_ticks", results.hedge_ticks);
   add("gaps", results.gaps);

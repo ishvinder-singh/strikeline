@@ -46,6 +46,7 @@ BookError OrderBook::Add(const Order& order) {
   level.last = slot;
   level.qty += order.qty;
   index_.Insert(order.id, slot);
+  highest_id_ = std::max(highest_id_, order.id);
   ++order_count_;
   return BookError::kNone;
 }
@@ -103,6 +104,7 @@ void OrderBook::Clear() {
   for (Ladder& ladder : ladders_) ladder.count = 0;
   index_.Clear();
   order_count_ = 0;
+  highest_id_ = 0;
   FormFreeList();
 }
 

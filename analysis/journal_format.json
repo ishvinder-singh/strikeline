@@ -8,7 +8,7 @@
     "1": {"name": "FutureMove", "fields": [["old_value", "i", 0], ["new_value", "i", 4], ["packet", "Q", 8]]},
     "2": {"name": "SurfaceChange", "fields": [["factor", "d", 0]]},
     "3": {"name": "TraderOrder", "fields": [["participant", "I", 0], ["price", "i", 4], ["qty", "i", 8], ["instrument", "H", 12], ["side", "B", 14], ["trader", "B", 15]]},
-    "10": {"name": "RequestHandled", "fields": [["participant", "I", 0], ["seq", "I", 4], ["window_used", "I", 8], ["message_type", "B", 12], ["reject_reason", "B", 13]]},
+    "10": {"name": "RequestHandled", "fields": [["participant", "I", 0], ["seq", "I", 4], ["window_used", "I", 8], ["message_type", "B", 12], ["reject_reason", "B", 13], ["rejected_sides", "H", 14]]},
     "11": {"name": "QuoteChange", "fields": [["order_id", "Q", 0], ["participant", "I", 8], ["price", "i", 12], ["open_qty", "i", 16], ["instrument", "H", 20], ["side", "B", 22]]},
     "12": {"name": "MatchMade", "fields": [["trade_id", "Q", 0], ["resting_participant", "I", 8], ["incoming_participant", "I", 12], ["price", "i", 16], ["qty", "i", 20], ["instrument", "H", 24], ["incoming_side", "B", 26], ["resting_is_quote", "B", 27]]},
     "13": {"name": "ProtectionActed", "fields": [["participant", "I", 0], ["deleted_quotes", "I", 4]]},
@@ -30,6 +30,8 @@
     "36": {"name": "PriceBlocked", "fields": [["value", "d", 0], ["price", "i", 8], ["instrument", "H", 12], ["side", "B", 14]]},
     "37": {"name": "HedgeSent", "fields": [["net_delta", "d", 0], ["price", "i", 8], ["qty", "i", 12], ["side", "B", 16]]},
     "38": {"name": "KillSwitch", "fields": [["reason", "I", 0]]},
+    "50": {"name": "FitDone", "fields": [["future", "d", 0], ["error", "d", 8], ["packet", "Q", 16], ["doubtful_fits", "I", 24], ["options", "H", 28], ["expiry", "B", 30], ["outcome", "B", 31]]},
+    "51": {"name": "CurveAccepted", "fields": [["a", "d", 0], ["b", "d", 8], ["rho", "d", 16], ["m", "d", 24], ["sigma", "d", 32], ["expiry", "Q", 40]]},
     "40": {"name": "PacketTiming", "fields": [["seq", "Q", 0], ["due", "q", 8], ["sending", "q", 16]]},
     "41": {"name": "ReactionTiming", "fields": [["packet", "Q", 0], ["priced", "I", 8], ["first_sent", "I", 12], ["last_sent", "I", 16], ["last_request", "I", 20], ["messages", "I", 24]]},
     "42": {"name": "Losses", "fields": [["records", "Q", 0], ["wire_log_entries", "Q", 8], ["packets_dropped", "Q", 16], ["packets_not_sent", "Q", 24]]}

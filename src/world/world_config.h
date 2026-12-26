@@ -26,12 +26,14 @@ inline constexpr ParticipantId kFirstQuoter = 3;
 struct WorldConfig {
   // Contracts
   std::vector<double> expiry_days = {30, 90, 180};
-  // a, b, rho, m, sigma for each expiry; the rest is not used.
+  // a, b, rho, m, sigma for each expiry; the rest is not used. The fourth suits
+  // 270 days. With the variance of the third, a fit of both could hardly pass
+  // the check for calendar arbitrage.
   std::array<std::vector<double>, kMaxExpiries> surfaces = {
       {{0.00223693, 0.00426082, -0.55, 0, 0.10},
        {0.00747715, 0.00890137, -0.50, 0, 0.16},
        {0.01647123, 0.01479452, -0.45, 0, 0.22},
-       {0.01647123, 0.01479452, -0.45, 0, 0.22}}};
+       {0.02470685, 0.02219178, -0.45, 0, 0.22}}};
   std::vector<double> strike_steps = {2'500, 5'000, 7'500};
   std::int64_t strikes = 33;
 

@@ -21,6 +21,9 @@ number of messages, and how fast a C++ system can do it.
   which quotes to change first when the messages do not suffice for all. Two of the
   policies keep a message back, so that all quotes can always be deleted. It stops quoting when it cannot see the
   market, and has a kill switch.
+- The volatility fit. Every 100 ms, the market maker calculates the implied volatilities of the others' prices, without its
+  own quotes, and fits an SVI curve to those of each expiry. It rejects curves that would allow arbitrage. In quotes whose
+  curve is older than 2 s, it widens its spread.
 - The simulator. It runs exchange, market, network and market maker in simulated time. A seed fixes everything, so any
   run can be repeated bit for bit.
 - The live programs for Linux. The exchange and the market maker run as two processes that talk over UDP multicast and
@@ -37,12 +40,12 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 ## Simulate
 
 ```
-build/release/apps/sl_sim scenarios/base.ini --set sim.profile=hostile --set world.duration=20s --seeds 1-100 --shrink
+build/release/apps/sl_sim scenarios/default.ini --set sim.profile=hostile --set world.duration=20s --seeds 1-100 --shrink
 ```
 
-This runs 100 markets of 20 s, each with one to ten faults: packets are lost, repeated or late, lines go dead, the
-connection for orders stalls or breaks, the market maker pauses or restarts, or the exchange restarts. The simulator
-checks that
+This runs 100 markets of 20 s, each with one to eleven faults: packets are lost, repeated or late, lines go dead, the
+connection for orders stalls or breaks, the market maker pauses or restarts, the volatility fit has no results for some
+time, or the exchange restarts. The simulator checks that
 
 - after each transaction, a feed handler that calls itself in sync has the same order book as the exchange;
 - a feed handler does not call itself in sync if it has heard of a later packet, or claims one that was never sent;
@@ -52,15 +55,18 @@ checks that
 - no participant gets more messages accepted than its limit allows;
 - the market maker's view of its quotes and positions fits the exchange's, also with messages in flight;
 - its position in an option stays within its limit, also if any of its quotes trades;
+- the volatility fit does not take the market maker's own orders for those of others, or counts it if the news of these
+  orders was late or lost;
 - with the two policies that keep a message back, it can always delete all quotes, and with any policy, none is left
   after a deletion;
 - the exchange refuses none of its messages, with two exceptions: quotes sent before the market maker could know that the
   exchange blocks them, and messages over the limit if the connection stalls or its delays vary more than expected;
 - its kill switch does not act, because none of these faults is a reason for it;
 - it quotes again some time after the last fault, and is never without quotes for long after that, unless it needs its
-  messages for hedges.
+  messages for hedges, or the exchange refuses its quotes because others quote wrong prices.
 
-With `--draw`, each seed also draws the settings: the policy, the limits, the delays and the rate of moves.
+With `--draw`, each seed also draws the settings: the policy, the limits, the delays, the rate of moves and, instead of
+`fitted`, whether the market maker knows the volatility.
 
 If a run breaks a rule, `--shrink` leaves out faults for as long as the rule still breaks, and prints those that are
 needed. As a trial, I made the feed handler treat a later packet as the next one. 14 of the first 20 runs failed, and
@@ -78,9 +84,9 @@ build/release/apps/sl_maker scenarios/live.ini --set live.journal=maker.slj --se
 ```
 
 One thread of the market maker does all the work between a packet and the answer. It never waits and allocates no memory
-after its start, and while it is connected, it uses only the system calls that receive and send. A second thread writes
-the journal and a log of everything that the first one received and sent. Ctrl-C deletes all quotes, waits up to 100 ms
-for the confirmation and ends the program. Then
+after its start, and while it is connected, it uses only the system calls that receive and send. A second thread fits
+the volatility. A third one writes the journal, and a log of everything that the first one received and sent. Ctrl-C
+deletes all quotes, waits up to 100 ms for the confirmation and ends the program. Then
 
 ```
 build/release/apps/sl_verify --world world.slj --maker maker.slj --wire-log maker.slw
@@ -88,7 +94,8 @@ build/release/apps/sl_verify --world world.slj --maker maker.slj --wire-log make
 
 compares the files: the market maker's book with the exchange's snapshots, its fills and positions with the exchange's
 trades, and the message limit. It also gives the logged input to a new market maker, which must send the same messages,
-byte for byte.
+byte for byte. With `live.fit_log=fit.slw` for `sl_maker` and `--fit-log fit.slw` for `sl_verify`, it does the same with the
+volatility fit.
 
 With `--set live.state_file=FILE`, the exchange still knows its fills after a restart. Without it, a market maker that was
 connected before the restart stops, because the exchange has forgotten its fills and numbers everything from 1 again.

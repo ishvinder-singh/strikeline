@@ -46,6 +46,8 @@ enum class RecordType : std::uint16_t {
   kPriceBlocked = 36,
   kHedgeSent = 37,
   kKillSwitch = 38,
+  kFitDone = 50,
+  kCurveAccepted = 51,
   // Only in journals of the live programs
   kPacketTiming = 40,
   kReactionTiming = 41,
@@ -127,7 +129,8 @@ struct RequestHandled {
   std::uint32_t window_used = 0;   // requests that count against the limit
   std::uint8_t message_type = 0;   // as on the wire
   std::uint8_t reject_reason = 0;  // as on the wire, 0 if not rejected
-  std::uint16_t zero = 0;
+  // Of a mass quote that is not rejected as a whole
+  std::uint16_t rejected_sides = 0;
 };
 
 // One side of a quote of a participant who logs on. There is no record per side
@@ -304,6 +307,38 @@ struct HedgeSent {
 struct KillSwitch {
   static constexpr RecordType kType = RecordType::kKillSwitch;
   std::uint32_t reason = 0;  // see KillReason
+};
+
+enum class FitOutcome : std::uint8_t {
+  kAccepted,
+  kTooFewOptions,
+  kButterflyArbitrage,
+  kCalendarArbitrage,
+};
+
+// The volatility of an expiry has been derived from the options' prices, or
+// could not be.
+struct FitDone {
+  static constexpr RecordType kType = RecordType::kFitDone;
+  double future = 0;         // its price according to the options, 0: unknown
+  double error = 0;          // weighted mean square of the variance's errors
+  std::uint64_t packet = 0;  // the last one of the options' feed
+  // So many fits until now may have taken own quotes for those of others.
+  std::uint32_t doubtful_fits = 0;
+  std::uint16_t options = 0;  // that the fit used
+  std::uint8_t expiry = 0;
+  FitOutcome outcome{};
+};
+
+// The parameters of the SVI curve that the market maker now uses.
+struct CurveAccepted {
+  static constexpr RecordType kType = RecordType::kCurveAccepted;
+  double a = 0;
+  double b = 0;
+  double rho = 0;
+  double m = 0;
+  double sigma = 0;
+  std::uint64_t expiry = 0;
 };
 
 // The live programs. The clock is that of the process, read when it happened.

@@ -69,6 +69,10 @@ class FeedHandler {
 
   [[nodiscard]] FeedState state() const { return state_; }
   [[nodiscard]] bool silent() const { return silent_; }
+  // Whether the book is up to date and at the end of a transaction.
+  [[nodiscard]] bool book_ready() const {
+    return state_ == FeedState::kInSync && !in_transaction_;
+  }
   [[nodiscard]] const OrderBook& book() const { return book_; }
   [[nodiscard]] std::uint16_t epoch() const { return epoch_; }
   // The packet that the book needs next.

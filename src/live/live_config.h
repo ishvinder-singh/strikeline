@@ -27,13 +27,15 @@ struct LiveConfig {
   // The processors that the threads are bound to: all different, or all -1,
   // which means any.
   std::int64_t cpu_hot = -1;
+  std::int64_t cpu_fit = -1;
   std::int64_t cpu_record = -1;
   std::int64_t cpu_world = -1;
   // How long the kernel polls the network card when a socket is read.
   TimeNs busy_poll = 0;
 
   std::string journal;
-  std::string wire_log;    // of the market maker
+  std::string wire_log;    // of the market maker's hot path
+  std::string fit_log;     // the wire log of its fit path
   std::string state_file;  // what the exchange keeps for its next process
 };
 

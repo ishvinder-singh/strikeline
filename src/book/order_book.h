@@ -94,6 +94,8 @@ class OrderBook {
   [[nodiscard]] std::uint64_t Digest() const;
 
   [[nodiscard]] std::size_t order_count() const { return order_count_; }
+  // Of all orders since the last Clear(), also those that are gone.
+  [[nodiscard]] OrderId highest_id() const { return highest_id_; }
   [[nodiscard]] std::size_t max_orders() const { return nodes_.size(); }
   [[nodiscard]] std::uint64_t errors(BookError error) const {
     return errors_[static_cast<std::size_t>(error)];
@@ -127,6 +129,7 @@ class OrderBook {
   std::vector<Node> nodes_;
   Slot free_ = kNoSlot;
   std::size_t order_count_ = 0;
+  OrderId highest_id_ = 0;
   OrderIndex index_;
   std::array<std::uint64_t, kBookErrorCount> errors_{};
 };

@@ -14,7 +14,7 @@ REQUIRED = 20
 
 
 def main():
-    command = [sys.argv[1], "scenarios/base.ini", "--set", f"world.duration={SIMULATED_SECONDS}s"]
+    command = [sys.argv[1], "scenarios/default.ini", "--set", f"world.duration={SIMULATED_SECONDS}s"]
     fastest = float("inf")
     for _ in range(3):
         start = time.perf_counter()

@@ -15,6 +15,7 @@
 #include "base/types.h"
 #include "journal/journal.h"
 #include "journal/records.h"
+#include "maker/path_messages.h"
 #include "protocol/feed_messages.h"
 #include "world/world_config.h"
 
@@ -34,6 +35,8 @@ namespace strikeline {
 //                 journal, and nobody traded with themselves
 //   limit         nobody had more messages accepted than allowed
 //   kill_switch   it acted only for the operator
+//   own_orders    the fit path was not told of orders of others as if they were
+//                 the market maker's, if there was always room to tell it
 class Verifier {
  public:
   Verifier(const WorldConfig& world, std::int64_t max_position);
@@ -42,8 +45,9 @@ class Verifier {
   // processes.
   void AddWorldJournal(const JournalReader& journal);
   void AddMakerJournal(const JournalReader& journal);
-  // The entries of a log, without its start.
+  // The entries of a hot path's or a fit path's log, without its start.
   void AddWireLog(std::span<const std::byte> entries);
+  void AddFitLog(std::span<const std::byte> entries);
   // Compares them. Call it last.
   void Finish();
 
@@ -67,6 +71,11 @@ class Verifier {
     std::int64_t epochs = 0;
     std::int64_t killed_processes = 0;
     std::int64_t packets_dropped = 0;  // by the kernel
+    std::int64_t fits = 0;
+    std::int64_t accepted_fits = 0;
+    std::int64_t doubtful_fits = 0;  // see FitPath
+    // That the hot path has told the fit path of.
+    std::int64_t own_orders = 0;
   };
   [[nodiscard]] const Counts& counts() const { return counts_; }
 
@@ -79,6 +88,8 @@ class Verifier {
   void CheckCompleteness(const JournalReader& journal, const std::string& name);
   void OnRequest(TimeNs now, const RequestHandled& request);
   void OnMatch(TimeNs now, const MatchMade& match);
+  void OnQuoteChange(TimeNs now, const QuoteChange& change);
+  [[nodiscard]] bool AreQuotes(const OwnOrders& orders) const;
   void OnQuoteSent(TimeNs now, const QuoteSent& quote);
   void Fail(const std::string& kind, TimeNs now, const std::string& what);
 
@@ -95,6 +106,7 @@ class Verifier {
   std::vector<Position> fills_;  // of the market maker: its position after each
   std::vector<std::deque<TimeNs>> accepted_;  // requests of each participant
   bool all_deleted_ = false;
+  std::vector<OwnOrders> quotes_;  // the IDs of all its quotes, ascending
   // The market maker
   struct ReportedFill {
     TimeNs time = 0;

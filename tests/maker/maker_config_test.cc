@@ -27,6 +27,12 @@ TEST(MakerConfig, RefusesWhatCannotWork) {
   const std::vector<Case> cases = {
       {"", [](SimConfig&) {}},
       {"vol_source", [](SimConfig& c) { c.maker.vol_source = "fitted"; }},
+      {"",
+       [](SimConfig& c) {
+         c.maker.vol_source = "fitted";
+         c.world.strikes = 5;
+         c.world.throttle_limit = 7;
+       }},
       {"fixed_vol", [](SimConfig& c) { c.maker.vol_source = "fixed"; }},
       {"",
        [](SimConfig& c) {

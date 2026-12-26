@@ -1,6 +1,6 @@
 """Measures how fast the market maker reacts, with both programs on this machine. Needs Linux.
 
-  python3 latency.py BUILD_DIR --cpus HOT,RECORD,WORLD [--runs 5] [--seconds 42] [--set KEY=VALUE]... --output FILE
+  python3 latency.py BUILD_DIR --cpus HOT,FIT,RECORD,WORLD [--runs 5] [--seconds 42] [--set KEY=VALUE]... --output FILE
 
 All latencies are with order entry over kernel TCP. Uses only the standard library.
 """
@@ -40,10 +40,10 @@ def write_moves(path, seconds, seed):
 def run(build, directory, options, seed):
     """Returns the journals of both programs."""
     write_moves(directory / "moves.csv", options.seconds, seed)
-    hot, record, world = options.cpus.split(",")
+    hot, fit, record, world = options.cpus.split(",")
     settings = [f"world.moves_file={directory / 'moves.csv'}", f"world.duration={options.seconds}s",
-                f"world.seed={seed}", f"live.cpu_hot={hot}", f"live.cpu_record={record}", f"live.cpu_world={world}",
-                *options.set]  # fmt: skip
+                f"world.seed={seed}", f"live.cpu_hot={hot}", f"live.cpu_fit={fit}", f"live.cpu_record={record}",
+                f"live.cpu_world={world}", *options.set]  # fmt: skip
     processes = {}
     for program in ("world", "maker"):
         own = [*settings, f"live.journal={directory / program}.slj"]

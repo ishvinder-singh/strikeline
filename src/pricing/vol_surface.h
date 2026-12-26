@@ -17,6 +17,7 @@ struct VolSurface {
   // Adds 0.01 * tanh(k / 0.1) to the volatility, a shape that no SVI curve has.
   bool bumped = false;
 
+  bool operator==(const VolSurface&) const = default;
   [[nodiscard]] double Variance(std::size_t expiry, double years,
                                 double k) const;
 };

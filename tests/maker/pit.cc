@@ -15,6 +15,7 @@
 #include "exchange/exchange_config.h"
 #include "journal/records.h"
 #include "maker/hot_path.h"
+#include "maker/path_messages.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
@@ -53,8 +54,10 @@ void Pit::RestartMaker() {
       config_.maker, MakeExchangeRules(config_.world), contracts_, now_);
 }
 
-void Pit::GiveSurface() {
-  maker_->OnSurface(now_, MakeSurface(config_.world), maker_sink_);
+void Pit::GiveSurface(TimeNs good_until) {
+  SurfaceUpdate update{.surface = MakeSurface(config_.world)};
+  update.good_until[0] = good_until;
+  maker_->OnSurface(now_, update, maker_sink_);
   Deliver();
 }
 
@@ -149,18 +152,33 @@ void Pit::ReleaseRequests() {
 
 void Pit::Deliver() {
   while (true) {
+    const bool has_request = !requests_.empty() && !holds_requests_;
     if (!packets_.empty()) {
       const Packet packet = std::move(packets_.front());
       packets_.pop_front();
       maker_->OnFeedPacket(now_, packet.stream, packet.bytes, maker_sink_);
-    } else if (!responses_.empty()) {
-      const Bytes bytes = std::move(responses_.front());
+    } else if (!responses_.empty() && !(joins_answers && has_request)) {
+      Bytes bytes = std::move(responses_.front());
       responses_.pop_front();
+      while (joins_answers && !responses_.empty()) {
+        bytes.insert(bytes.end(), responses_.front().begin(),
+                     responses_.front().end());
+        responses_.pop_front();
+      }
       maker_->OnOrderBytes(now_, bytes, maker_sink_);
-    } else if (!requests_.empty() && !holds_requests_) {
+    } else if (has_request) {
       const Bytes message = std::move(requests_.front());
       requests_.pop_front();
       DeliverRequest(message);
+      if (joins_answers) {
+        exchange_.OnOrder(now_, kTakers,
+                          {.price = Price(TickOf(Product::kOptions)),
+                           .qty = 1,
+                           .instrument = 1,
+                           .side = Side::kBid,
+                           .tif = TimeInForce::kDay},
+                          *this);
+      }
     } else if (wants_to_close_ && !holds_requests_) {
       Disconnect();
     } else {

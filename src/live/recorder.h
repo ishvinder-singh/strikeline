@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "base/ring.h"
 #include "journal/journal.h"
@@ -51,19 +52,23 @@ class Recorder {
  public:
   // Where to write, and how each file begins. An empty path: nothing is
   // written, but the rings are emptied all the same.
+  struct WireLogFile {
+    std::string path;
+    Ring<WireCell>* ring = nullptr;  // not null
+  };
   struct Options {
     std::string journal;
-    std::string wire_log;
+    std::vector<WireLogFile> wire_logs;
     Program program{};
     std::uint64_t seed = 0;
     std::string_view commit;
     std::string_view config;
   };
 
-  // Opens the files and starts the thread. `wire_log` may be null. Throws
-  // std::system_error.
-  Recorder(const Options& options, JournalRing& journal,
-           Ring<WireCell>* wire_log);
+  // Opens the files and starts the thread. All journals go to the same file,
+  // and the last record of the first one comes last if the threads of the
+  // others have ended before it. Throws std::system_error.
+  Recorder(const Options& options, std::vector<JournalRing*> journals);
   Recorder(const Recorder&) = delete;
   Recorder& operator=(const Recorder&) = delete;
   ~Recorder();
@@ -73,14 +78,18 @@ class Recorder {
   void Finish();
 
  private:
+  struct OpenWireLog {
+    FileDescriptor file;
+    Ring<WireCell>* ring;
+  };
+
   void Run();
   // Returns whether there was anything.
   bool WriteWhatIsThere();
 
-  JournalRing& journal_;
-  Ring<WireCell>* wire_log_;
+  std::vector<JournalRing*> journals_;
+  std::vector<OpenWireLog> wire_logs_;
   FileDescriptor journal_file_;
-  FileDescriptor wire_log_file_;
   std::atomic<bool> is_finishing_ = false;
   std::exception_ptr error_;  // read after the thread has ended
   std::thread thread_;

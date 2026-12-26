@@ -9,8 +9,8 @@
 #include "live/wire_log.h"
 #include "maker/hot_path.h"
 #include "maker/maker_config.h"
+#include "maker/path_messages.h"
 #include "pricing/contracts.h"
-#include "pricing/vol_surface.h"
 #include "protocol/feed_messages.h"
 
 namespace strikeline {
@@ -56,12 +56,11 @@ class LoggedHotPath {
     LoggingSink<Sink> logging(now, log_, sink);
     hot_path_.OnDisconnected(now, logging);
   }
-  // The surface must be the one of the configuration.
   template <class Sink>
-  void OnSurface(TimeNs now, const VolSurface& surface, Sink& sink) {
-    log_.Write(now, WireKind::kSurface);
+  void OnSurface(TimeNs now, const SurfaceUpdate& update, Sink& sink) {
+    log_.Write(now, WireKind::kSurface, std::as_bytes(std::span(&update, 1)));
     LoggingSink<Sink> logging(now, log_, sink);
-    hot_path_.OnSurface(now, surface, logging);
+    hot_path_.OnSurface(now, update, logging);
   }
   template <class Sink>
   void OnKill(TimeNs now, Sink& sink) {
@@ -87,6 +86,10 @@ class LoggedHotPath {
       log_.Write(now_, WireKind::kConnectionClosed);
       sink_.CloseConnection();
     }
+    bool SendOwnOrders(const OwnOrders& orders) {
+      return sink_.SendOwnOrders(orders);
+    }
+    void LoseOwnOrders() { sink_.LoseOwnOrders(); }
     void Journal(const Record& record) { sink_.Journal(record); }
 
    private:

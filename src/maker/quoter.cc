@@ -12,6 +12,7 @@
 #include "maker/maker_config.h"
 #include "maker/order_state.h"
 #include "pricing/black76.h"
+#include "pricing/contracts.h"
 #include "protocol/order_messages.h"
 
 namespace strikeline {
@@ -31,8 +32,9 @@ double EdgeOf(Side side, Price price, double value) {
 }  // namespace
 
 Quoter::Quoter(const MakerConfig& config, std::size_t max_entries,
-               std::size_t option_count)
-    : policy_(PolicyOf(config)),
+               const Contracts& contracts)
+    : contracts_(contracts),
+      policy_(PolicyOf(config)),
       half_spread_(config.half_spread),
       widen_factor_(config.widen_factor),
       skew_(config.skew),
@@ -47,11 +49,12 @@ Quoter::Quoter(const MakerConfig& config, std::size_t max_entries,
       messages_to_start_(
           KeepsAMessage(policy_)
               ? static_cast<std::uint32_t>(
-                    (option_count + max_entries - 1) / max_entries + 1)
+                    (contracts.option_count() + max_entries - 1) / max_entries +
+                    1)
               : 1),
-      rejections_(2 * option_count) {
-  changes_.reserve(option_count);
-  entries_.reserve(option_count);
+      rejections_(2 * contracts.option_count()) {
+  changes_.reserve(contracts.option_count());
+  entries_.reserve(contracts.option_count());
 }
 
 // What the quotes should be
@@ -127,11 +130,12 @@ std::optional<Quoter::SideChange> Quoter::FindSideChange(
   return change;
 }
 
-void Quoter::FindChanges(const Situation& situation, double half_spread) {
+void Quoter::FindChanges(const Situation& situation) {
   changes_.clear();
   stuck_loss_ = 0;
   for (std::size_t i = 0; i < situation.prices.size(); ++i) {
     const auto option = static_cast<InstrumentId>(i + 1);
+    const double half_spread = HalfSpread(situation, option);
     Change change{.reason = Reason::kImprovement,
                   .entry = {.instrument = option}};
     for (const Side side : kSides) {
@@ -228,7 +232,7 @@ bool Quoter::DeletingIsCheaper(const Situation& situation) const {
 
 QuotePlan Quoter::Plan(const Situation& situation) {
   plan_ = {};
-  FindChanges(situation, half_spread_);
+  FindChanges(situation);
   const std::uint32_t available = situation.budget.Available(situation.now);
   const std::uint32_t reserve = KeepsAMessage(policy_) ? 1 : 0;
   bool deletes = false;
@@ -257,9 +261,10 @@ QuotePlan Quoter::Plan(const Situation& situation) {
   return plan_;
 }
 
-QuotePlan Quoter::PlanWide(const Situation& situation) {
+QuotePlan Quoter::PlanWide(Situation situation) {
   plan_ = {};
-  FindChanges(situation, half_spread_ * widen_factor_);
+  situation.is_old.fill(true);
+  FindChanges(situation);
   SortByImportance();
   // No later run could send what pacing holds back.
   Take(situation, KeepsAMessage(policy_) ? 1 : 0, /*paces=*/false);

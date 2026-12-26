@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -16,11 +17,16 @@
 #include "live/clock.h"
 #include "live/kernel_receiver.h"
 #include "live/live_config.h"
+#include "live/live_fitter.h"
 #include "live/live_maker.h"
+#include "live/path_links.h"
 #include "live/recorder.h"
 #include "live/socket.h"
 #include "live/wire_log.h"
 #include "maker/hot_path.h"
+#include "maker/maker_config.h"
+#include "pricing/contracts.h"
+#include "pricing/vol_surface.h"
 #include "sim/sim_config.h"
 #include "world/world_config.h"
 
@@ -37,39 +43,57 @@ int Main(std::span<char* const> arguments) {
   const std::atomic<bool>& stop = StopOnSignals();
   const LiveConfig& live = input.live;
   const SimConfig& config = input.scenario.config;
-  if (config.maker.vol_source != "true" || config.world.surface_sd != 0) {
-    throw UserError(
-        "sl_maker needs vol_source = true and surface_sd = 0, because it "
-        "cannot measure the volatility yet");
+  const Contracts contracts = MakeContracts(config.world);
+  const ExchangeRules rules = MakeExchangeRules(config.world);
+  std::optional<VolSurface> surface;
+  if (config.maker.vol_source == "true") {
+    if (config.world.surface_sd != 0) {
+      throw UserError(
+          "vol_source = true needs surface_sd = 0, because nobody tells "
+          "sl_maker how the true volatility changes");
+    }
+    surface = MakeSurface(config.world);
+  } else if (config.maker.vol_source == "fixed") {
+    surface = MakeFixedSurface(config.maker, contracts);
   }
   const std::string text = WriteConfig(input);
 
   JournalRing journal(kJournalRingSize);
+  JournalRing fit_journal(kJournalRingSize);
   Ring<WireCell> cells(kJournalRingSize);
+  Ring<WireCell> fit_cells(kJournalRingSize);
   WireLog wire_log(cells);
+  WireLog fit_log(fit_cells);
   // A new thread uses the same processor as the one that starts it.
   BindToProcessor(live.cpu_record);
   Recorder recorder({.journal = live.journal,
-                     .wire_log = live.wire_log,
+                     .wire_logs = {{.path = live.wire_log, .ring = &cells},
+                                   {.path = live.fit_log, .ring = &fit_cells}},
                      .program = Program::kLiveMaker,
                      .seed = static_cast<std::uint64_t>(config.world.seed),
                      .commit = kCommit,
                      .config = text},
-                    journal, &cells);
-  BindToProcessor(live.cpu_hot);
+                    {&journal, &fit_journal});
   const Clock clock;
+  PathLinks links;
+  BindToProcessor(live.cpu_fit);
+  KernelReceiver fit_receiver(live, Product::kOptions);
+  LiveFitter<KernelReceiver> fitter(config.maker, rules, contracts,
+                                    fit_receiver, clock, fit_journal, fit_log,
+                                    links);
+  BindToProcessor(live.cpu_hot);
   KernelReceiver receiver(live, Product::kFuture);
   std::cout << "receive buffers of " << receiver.buffer_size() << " bytes\n"
             << std::flush;
-  LiveMaker<KernelReceiver> maker(config.maker, MakeExchangeRules(config.world),
-                                  MakeContracts(config.world),
-                                  MakeSurface(config.world), live, receiver,
-                                  clock, journal, wire_log);
+  LiveMaker<KernelReceiver> maker(config.maker, rules, contracts, surface, live,
+                                  receiver, clock, journal, wire_log, links);
   const KillReason reason = maker.Run(stop);
+  fitter.Finish();
 
-  const Losses losses{.records = journal.dropped(),
-                      .wire_log_entries = wire_log.dropped(),
-                      .packets_dropped = receiver.dropped()};
+  const Losses losses{
+      .records = journal.dropped() + fit_journal.dropped(),
+      .wire_log_entries = wire_log.dropped() + fit_log.dropped(),
+      .packets_dropped = receiver.dropped() + fit_receiver.dropped()};
   journal.WriteLast(MakeRecord(clock.Now(), Actor::kHotPath, losses));
   recorder.Finish();
   std::cout << "ended for reason " << static_cast<int>(reason)

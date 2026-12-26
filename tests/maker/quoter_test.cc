@@ -19,6 +19,7 @@
 #include "maker/order_state.h"
 #include "maker/risk.h"
 #include "pricing/black76.h"
+#include "pricing/contracts.h"
 #include "protocol/order_messages.h"
 
 namespace strikeline {
@@ -28,13 +29,20 @@ using testing::HasSubstr;
 
 constexpr std::uint8_t kBoth = QuoteEntry::kBidBit | QuoteEntry::kAskBit;
 
+// The options 1 and 2 have the first expiry, 3 and 4 the second, and so on.
+Contracts MakeOptions(std::size_t count) {
+  const std::vector<Contracts::Expiry> expiries(
+      (count + 1) / 2, {.years = 0.1, .strike_step = 5});
+  return {expiries, 1, Price(500'000)};
+}
+
 // A quoter with its surroundings. Every option is worth 1000 at first, so that
 // the quotes should be 940 and 1060. A message has two entries.
 class Desk {
  public:
   explicit Desk(const MakerConfig& config, std::size_t options = 6,
                 std::uint32_t limit = 10)
-      : quoter(config, 2, options),
+      : quoter(config, 2, MakeOptions(options)),
         limits(config.max_delta, config.max_vega),
         orders(options),
         budget({.limit = limit,
@@ -54,7 +62,8 @@ class Desk {
             .limits = limits,
             .orders = orders,
             .budget = budget,
-            .edge_rate = edge_rate};
+            .edge_rate = edge_rate,
+            .is_old = is_old};
   }
 
   void Send(const QuotePlan& plan) {
@@ -105,6 +114,7 @@ class Desk {
   MessageBudget budget;
   std::vector<OptionPrice> prices;
   double edge_rate = 7'500;
+  std::array<bool, kMaxExpiries> is_old = {};
   std::uint32_t sent = 0;
 };
 
@@ -360,6 +370,27 @@ TEST(Quoter, WidensAroundTheLastValues) {
     desk.SetValue(option, 900);
   desk.Spend(8);
   EXPECT_EQ(Describe(desk.PlanWide()), "1 720/1080, 2 720/1080 | later");
+}
+
+TEST(Quoter, WidensOnOldSurface) {
+  Desk desk(ConfigOf("reserve_delete"));
+  desk.RestAll();
+  desk.is_old[1] = true;
+  EXPECT_EQ(Describe(desk.Plan()), "3 820/1180, 4 820/1180");
+  EXPECT_EQ(Describe(desk.Plan()), "3 820/1180, 4 820/1180");
+  desk.Rest(3, 820, 1'180);
+  desk.Rest(4, 820, 1'180);
+  EXPECT_EQ(Describe(desk.Plan()), "");
+  // If it is blind too, the quotes do not become wider still.
+  EXPECT_EQ(Describe(desk.PlanWide()),
+            "1 820/1180, 2 820/1180 | 5 820/1180, 6 820/1180");
+  // A bid of a cheap option disappears when it would be below the lowest price.
+  desk.SetValue(5, 150);
+  EXPECT_GT(desk.quoter.Wanted(desk.Situation(), 5, Side::kBid).qty, 0);
+  desk.is_old[2] = true;
+  EXPECT_EQ(desk.quoter.Wanted(desk.Situation(), 5, Side::kBid).qty, 0);
+  desk.is_old = {};
+  EXPECT_EQ(Describe(desk.Plan()), "5 90/210, 3 940/1060 | 4 940/1060");
 }
 
 TEST(Risk, QuotesOnlyReducingSides) {

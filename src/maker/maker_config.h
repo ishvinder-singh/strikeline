@@ -23,6 +23,9 @@ enum class Policy : std::uint8_t {
   kCostBased,      // deletes all if that costs less than the losing quotes
 };
 
+// A fit needs at least so many options of an expiry.
+inline constexpr std::size_t kFewestFitOptions = 5;
+
 // The section [maker] of a configuration file. Prices are in price units.
 struct MakerConfig {
   std::string policy = "reserve_delete";
@@ -30,6 +33,13 @@ struct MakerConfig {
   // Volatility
   std::string vol_source = "fitted";
   std::vector<double> fixed_vol = {0.18, 0.19, 0.20};  // one per expiry
+  TimeNs fit_interval = 100 * kMillisecond;
+  // Younger orders do not count, because they may be the market maker's own.
+  TimeNs settle_time = 5 * kMillisecond;
+  // After this time without a new curve, the quotes of an expiry are wider.
+  TimeNs max_surface_age = 2 * kSecond;
+  // The prices of an option whose bid and ask are further apart do not count.
+  double max_option_spread = 600;
 
   // Quotes
   double half_spread = 60;

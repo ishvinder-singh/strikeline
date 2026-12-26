@@ -27,6 +27,7 @@ void AddSimKeys(Config& config, SimConfig& sim) {
                  100 * kMillisecond);
   config.AddTime(kSim, "cost_message", &sim.cost_message, 0,
                  100 * kMillisecond);
+  config.AddTime(kSim, "fit_cost", &sim.fit_cost, 0, 100 * kMillisecond);
   config.AddChoice(kSim, "profile", &sim.profile, {"calm", "lossy", "hostile"});
   config.AddPath(kSim, "faults_file", &sim.faults_file);
   config.AddPath(kSim, "journal", &sim.journal);
@@ -73,6 +74,10 @@ void DrawSettings(std::uint64_t seed, SimConfig& sim) {
   sim.delay_line_a = draw(1, 100) * kMicrosecond;
   sim.delay_line_b = draw(1, 100) * kMicrosecond;
   sim.delay_tcp = draw(1, 100) * kMicrosecond;
+  // Then it quotes at once after a restart, before it knows all its fills.
+  const bool knows_volatility = draw(0, 1) == 1;
+  if (knows_volatility && maker.vol_source == "fitted")
+    maker.vol_source = "true";
 }
 
 ExchangeRules MakeExchangeRules(const WorldConfig& world) {

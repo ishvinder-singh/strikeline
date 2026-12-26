@@ -28,26 +28,38 @@ SimInput HostileRun(std::uint64_t seed) {
   input.config.world.duration = 4 * kSecond;
   input.config.world.seed = static_cast<std::int64_t>(seed);
   DrawSettings(seed, input.config);
-  input.faults = DrawFaults("hostile", seed, input.config.world.duration);
+  input.config.maker.vol_source = "fitted";
+  input.faults = DrawFaults("hostile", seed, input.config.world.duration,
+                            /*fits=*/true);
   return input;
 }
 
-ReplayResult ReplayWith(const SimConfig& config,
-                        std::span<const std::byte> log) {
-  return Replay(log, config.maker, MakeExchangeRules(config.world),
-                MakeContracts(config.world), MakeSurface(config.world));
+using ReplayPath = decltype(&ReplayHotPath);
+
+ReplayResult ReplayWith(const SimConfig& config, std::span<const std::byte> log,
+                        ReplayPath replay = ReplayHotPath) {
+  return replay(log, config.maker, MakeExchangeRules(config.world),
+                MakeContracts(config.world));
 }
 
 TEST(Replay, SendsTheSameBytes) {
   std::int64_t messages = 0;
+  std::int64_t surfaces = 0;
   std::size_t processes = 0;
   for (std::uint64_t seed = 1; seed <= 20; ++seed) {
     SCOPED_TRACE(seed);
     const SimInput input = HostileRun(seed);
     LoggingClient client(input.config);
+    client.lacks_room = true;
     Simulator simulator(input, client);
     simulator.Run();
-    for (const auto& log : client.logs()) {
+    for (const auto& log : client.fit_logs()) {
+      const ReplayResult result = ReplayWith(input.config, log, ReplayFitPath);
+      EXPECT_THAT(result.error, IsEmpty());
+      EXPECT_GT(result.events, 0);
+      surfaces += result.messages;
+    }
+    for (const auto& log : client.hot_logs()) {
       const ReplayResult result = ReplayWith(input.config, log);
       EXPECT_THAT(result.error, IsEmpty());
       EXPECT_GT(result.events, 0);
@@ -56,6 +68,7 @@ TEST(Replay, SendsTheSameBytes) {
     }
   }
   EXPECT_GT(messages, 1'000);
+  EXPECT_GT(surfaces, 100);
   EXPECT_GT(processes, 20u);  // some have restarted
 }
 
@@ -64,13 +77,18 @@ TEST(Replay, NamesTheFirstDifference) {
   LoggingClient client(input.config);
   Simulator simulator(input, client);
   simulator.Run();
-  const std::vector<std::byte>& log = client.logs().front();
+  const std::vector<std::byte>& log = client.hot_logs().front();
   ASSERT_THAT(ReplayWith(input.config, log).error, IsEmpty());
 
   // Another market maker sends something else.
   SimConfig other = input.config;
   other.maker.half_spread += 20;
   EXPECT_THAT(ReplayWith(other, log).error, HasSubstr("sends another one"));
+
+  // Another fit path trusts its curves for longer.
+  other.maker.max_surface_age += kMillisecond;
+  EXPECT_THAT(ReplayWith(other, client.fit_logs().front(), ReplayFitPath).error,
+              HasSubstr("sends another one"));
 
   // The first three cells hold the start, a surface or packet, and more.
   std::vector<std::byte> hole = log;

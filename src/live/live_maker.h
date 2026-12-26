@@ -13,12 +13,14 @@
 #include "live/clock.h"
 #include "live/live_config.h"
 #include "live/logged_hot_path.h"
+#include "live/path_links.h"
 #include "live/reaction_timer.h"
 #include "live/recorder.h"
 #include "live/socket.h"
 #include "live/wire_log.h"
 #include "maker/hot_path.h"
 #include "maker/maker_config.h"
+#include "maker/path_messages.h"
 #include "pricing/contracts.h"
 #include "pricing/vol_surface.h"
 #include "protocol/order_messages.h"
@@ -32,13 +34,16 @@ namespace strikeline {
 template <class Receiver>
 class LiveMaker {
  public:
+  // Without a surface, the hot path waits for the first one of the fit path.
   LiveMaker(const MakerConfig& config, const ExchangeRules& rules,
-            const Contracts& contracts, const VolSurface& surface,
-            const LiveConfig& live, Receiver& receiver, const Clock& clock,
-            JournalRing& journal, WireLog& wire_log)
+            const Contracts& contracts,
+            const std::optional<VolSurface>& surface, const LiveConfig& live,
+            Receiver& receiver, const Clock& clock, JournalRing& journal,
+            WireLog& wire_log, PathLinks& links)
       : clock_(clock),
         journal_(journal),
         receiver_(receiver),
+        links_(links),
         connector_(MakeAddress(live.order_address,
                                static_cast<std::uint16_t>(live.order_port))),
         timer_(static_cast<std::uint32_t>(rules.max_quote_entries)),
@@ -52,6 +57,10 @@ class LiveMaker {
   // What the hot path does
   void Send(std::span<const std::byte> message);
   void CloseConnection() { must_close_ = true; }
+  bool SendOwnOrders(const OwnOrders& orders) {
+    return links_.SendOwnOrders(orders);
+  }
+  void LoseOwnOrders() { links_.LoseOwnOrders(); }
   void Journal(const Record& record) {
     timer_.OnRecord(record,
                     ReactionTimer::WantsTimeOf(record) ? clock_.Now() : 0);
@@ -69,6 +78,7 @@ class LiveMaker {
 
   void ReceiveFeed();
   void ReceiveOrderBytes();
+  void ReceiveSurface();
   void KeepConnected(TimeNs now);
   // The hot path may not be called while it is running. So whatever happens to
   // the connection meanwhile takes effect afterwards.
@@ -77,6 +87,7 @@ class LiveMaker {
   const Clock& clock_;
   JournalRing& journal_;
   Receiver& receiver_;
+  PathLinks& links_;
   TcpConnector connector_;
   TcpConnection connection_;
   bool must_close_ = false;
@@ -84,7 +95,7 @@ class LiveMaker {
   ReactionTimer timer_;
   std::array<std::byte, 4'096> buffer_{};
   LoggedHotPath hot_path_;
-  VolSurface surface_;
+  std::optional<VolSurface> surface_;
 };
 
 // Implementation details below.
@@ -92,10 +103,12 @@ class LiveMaker {
 template <class Receiver>
 KillReason LiveMaker<Receiver>::Run(const std::atomic<bool>& stop) {
   const HotPath& hot_path = hot_path_.hot_path();
-  hot_path_.OnSurface(clock_.Now(), surface_, *this);
+  if (surface_)
+    hot_path_.OnSurface(clock_.Now(), {.surface = *surface_}, *this);
   while (true) {
     ReceiveFeed();
     ReceiveOrderBytes();
+    ReceiveSurface();
     const TimeNs now = clock_.Now();
     if (hot_path.NextTimer() <= now) {
       hot_path_.OnTimer(now, *this);
@@ -145,6 +158,15 @@ void LiveMaker<Receiver>::ReceiveOrderBytes() {
   } else {
     must_close_ = true;
   }
+  FinishEvent(now);
+}
+
+template <class Receiver>
+void LiveMaker<Receiver>::ReceiveSurface() {
+  const std::optional<SurfaceUpdate> update = links_.TakeSurface();
+  if (!update) return;
+  const TimeNs now = clock_.Now();
+  hot_path_.OnSurface(now, *update, *this);
   FinishEvent(now);
 }
 

@@ -1,35 +1,35 @@
 {
   "scenarios/w1.ini": [
-    "10352547460050496766"
+    "1423402098521598556"
   ],
-  "scenarios/base.ini --set world.duration=3s --set maker.policy=batch": [
-    "14981927330214992961"
+  "scenarios/default.ini --set world.duration=3s --set maker.policy=batch": [
+    "17581493320542295755"
   ],
-  "scenarios/base.ini --set world.duration=3s --set maker.policy=worst_first": [
-    "10362007039541041625"
+  "scenarios/default.ini --set world.duration=3s --set maker.policy=worst_first": [
+    "10413075075749921750"
   ],
-  "scenarios/base.ini --set world.duration=3s --set maker.policy=delete_requote": [
-    "12149578589633066075"
+  "scenarios/default.ini --set world.duration=3s --set maker.policy=delete_requote": [
+    "10399410338111076643"
   ],
-  "scenarios/base.ini --set world.duration=3s --set maker.policy=reserve_delete": [
-    "14136900918462011005"
+  "scenarios/default.ini --set world.duration=3s --set maker.policy=reserve_delete": [
+    "5844211389185320302"
   ],
-  "scenarios/base.ini --set world.duration=3s --set maker.policy=cost_based": [
-    "16988752256809164988"
+  "scenarios/default.ini --set world.duration=3s --set maker.policy=cost_based": [
+    "8829076060528448326"
   ],
   "scenarios/base.ini --set world.duration=3s --set world.surface_sd=0.02 --set world.surface_shape=bumped": [
-    "5945478004322438294"
+    "10234460937244111825"
   ],
-  "scenarios/base.ini --set world.duration=3s --set sim.profile=hostile --draw --seeds 1-4": [
-    "16546533530301669969",
-    "15763230189895633106",
-    "5129418351610506227",
-    "1574197673746357843"
+  "scenarios/default.ini --set world.duration=3s --set sim.profile=hostile --draw --seeds 1-4": [
+    "9695469922740381205",
+    "10363706122303673737",
+    "15350583450479871142",
+    "1591504569973760131"
   ],
   "scenarios/stress.ini --set world.duration=2s --set sim.profile=hostile --draw --seeds 1-4": [
-    "15163911122830918836",
-    "13089867599044573798",
-    "13365048913592982378",
-    "9714318231856762285"
+    "6269994677094167268",
+    "10620089499682705426",
+    "2659136746325139254",
+    "11045832251858318167"
   ]
 }

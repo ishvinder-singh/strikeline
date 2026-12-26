@@ -35,7 +35,7 @@ TEST(ImpliedVol, RoundTrip) {
                                           << years << " years, " << volatility);
           const std::optional<double> result =
               ImpliedVolatility(type, kFuture, strike, years, value);
-          ASSERT_TRUE(result);
+          if (!result) FAIL() << "no volatility";
           ASSERT_NEAR(Value(type, strike, years, *result), value, 1e-6);
           ++cases;
         }

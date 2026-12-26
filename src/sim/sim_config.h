@@ -30,6 +30,8 @@ struct SimConfig {
   TimeNs cost_event = kMicrosecond;
   TimeNs cost_reprice = 5 * kMicrosecond;
   TimeNs cost_message = kMicrosecond;
+  // From the beginning of a fit to its effect on the quotes.
+  TimeNs fit_cost = 200 * kMicrosecond;
 
   std::string profile = "calm";
   std::string faults_file;  // replaces the profile
@@ -46,7 +48,7 @@ void AddSimKeys(Config& config, SimConfig& sim);
 // Draws the settings that decide how the market maker and the exchange work
 // with each other, for tests that should reach many situations. The rate of
 // moves becomes 0.1 to 2 times what it was, and the message limit at most 8
-// times.
+// times. Half of the market makers that would fit the volatility know it.
 void DrawSettings(std::uint64_t seed, SimConfig& sim);
 
 [[nodiscard]] ExchangeRules MakeExchangeRules(const WorldConfig& world);

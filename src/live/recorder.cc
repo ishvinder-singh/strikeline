@@ -7,9 +7,12 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "base/ring.h"
 #include "journal/journal.h"
+#include "journal/records.h"
 #include "live/file.h"
 #include "live/wire_log.h"
 
@@ -36,13 +39,15 @@ bool Move(Ring<T>& ring, const FileDescriptor& file) {
 
 }  // namespace
 
-Recorder::Recorder(const Options& options, JournalRing& journal,
-                   Ring<WireCell>* wire_log)
-    : journal_(journal),
-      wire_log_(wire_log),
-      journal_file_(Begin(options.journal, JournalHeader::kMagic, options)),
-      wire_log_file_(Begin(options.wire_log, kWireLogMagic, options)),
-      thread_([this] { Run(); }) {}
+Recorder::Recorder(const Options& options, std::vector<JournalRing*> journals)
+    : journals_(std::move(journals)),
+      journal_file_(Begin(options.journal, JournalHeader::kMagic, options)) {
+  for (const WireLogFile& log : options.wire_logs) {
+    wire_logs_.push_back(
+        {.file = Begin(log.path, kWireLogMagic, options), .ring = log.ring});
+  }
+  thread_ = std::thread([this] { Run(); });
+}
 
 Recorder::~Recorder() {
   is_finishing_.store(true, std::memory_order_release);
@@ -69,7 +74,7 @@ void Recorder::Run() {
       // other thread wait for ever.
       error_ = std::current_exception();
       journal_file_ = {};
-      wire_log_file_ = {};
+      for (OpenWireLog& log : wire_logs_) log.file = {};
       continue;
     }
     if (is_last) return;
@@ -78,10 +83,19 @@ void Recorder::Run() {
 }
 
 bool Recorder::WriteWhatIsThere() {
-  const bool had_records = Move(journal_.ring(), journal_file_);
-  const bool had_cells =
-      wire_log_ != nullptr && Move(*wire_log_, wire_log_file_);
-  return had_records || had_cells;
+  bool found = false;
+  for (const OpenWireLog& log : wire_logs_)
+    if (Move(*log.ring, log.file)) found = true;
+  // Looked at before the other rings are emptied, and written after them. So
+  // whatever the others hold when the last record is written comes before it.
+  Ring<Record>& first = journals_[0]->ring();
+  const std::span<const Record> records = first.Front();
+  for (JournalRing* const other : std::span(journals_).subspan(1))
+    while (Move(other->ring(), journal_file_)) found = true;
+  if (records.empty()) return found;
+  if (journal_file_.is_open()) WriteAll(journal_file_, std::as_bytes(records));
+  first.Pop(records.size());
+  return true;
 }
 
 }  // namespace strikeline

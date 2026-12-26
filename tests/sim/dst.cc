@@ -94,11 +94,11 @@ std::vector<std::string> RequiredSituations() {
     names.emplace_back(NameOf(state));
   }
   for (const MakerState state :
-       {MakerState::kOffline, MakerState::kBlocked, MakerState::kBlind,
-        MakerState::kOut, MakerState::kQuoting}) {
+       {MakerState::kOffline, MakerState::kNoSurface, MakerState::kBlocked,
+        MakerState::kBlind, MakerState::kOut, MakerState::kQuoting}) {
     names.emplace_back(NameOf(state));
   }
-  for (int number = 1; number <= 12; ++number)
+  for (int number = 1; number <= 13; ++number)
     names.push_back("fault F" + std::to_string(number));
   return names;
 }
@@ -189,9 +189,9 @@ Result RunSeed(SimInput input, std::int64_t seed) {
   Result result;
   input.config.world.seed = seed;
   DrawSettings(static_cast<std::uint64_t>(seed), input.config);
-  input.faults =
-      DrawFaults(input.config.profile, static_cast<std::uint64_t>(seed),
-                 input.config.world.duration);
+  input.faults = DrawFaults(
+      input.config.profile, static_cast<std::uint64_t>(seed),
+      input.config.world.duration, input.config.maker.vol_source == "fitted");
   for (const Fault& fault : input.faults) {
     const int number = static_cast<int>(fault.type) + 1;
     ++result.situations["fault F" + std::to_string(number)];

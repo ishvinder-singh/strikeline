@@ -22,6 +22,7 @@
 #include "maker/maker_config.h"
 #include "maker/message_budget.h"
 #include "maker/order_state.h"
+#include "maker/path_messages.h"
 #include "maker/quoter.h"
 #include "maker/risk.h"
 #include "pricing/black76.h"
@@ -37,7 +38,7 @@ namespace strikeline {
 enum class MakerState : std::uint8_t {
   kKilled,
   kOffline,    // no connection, or fills or settings are still missing
-  kNoSurface,  // the volatility is unknown
+  kNoSurface,  // the volatility of some expiry is unknown
   kBlocked,    // the exchange's protection has acted
   kBlind,      // the future's feed has a gap for longer than allowed
   kOut,        // all quotes are deleted, and too few messages are available
@@ -59,6 +60,9 @@ enum class KillReason : std::uint8_t {
 //
 //   void Send(std::span<const std::byte> message);  one message to the exchange
 //   void CloseConnection();
+//   bool SendOwnOrders(const OwnOrders& orders);  to FitPath; false: no room
+//   void LoseOwnOrders();  to FitPath: until the next SendOwnOrders, this
+//                          program may have orders that it does not know
 //   void Journal(const Record& record);
 //
 // `now` must never go backwards. Each event first changes the state. Then
@@ -75,7 +79,7 @@ class HotPath {
   void OnFeedPacket(TimeNs now, FeedStream stream,
                     std::span<const std::byte> packet, Sink& sink);
   template <class Sink>
-  void OnSurface(TimeNs now, const VolSurface& surface, Sink& sink);
+  void OnSurface(TimeNs now, const SurfaceUpdate& update, Sink& sink);
   template <class Sink>
   void OnTimer(TimeNs now, Sink& sink);
   [[nodiscard]] TimeNs NextTimer() const {
@@ -112,8 +116,10 @@ class HotPath {
     return KeepsAMessage(quoter_.policy());
   }
   [[nodiscard]] std::span<const OptionPrice> prices() const { return prices_; }
-  // Whether it would like to have a quote there. False before it knows prices.
-  [[nodiscard]] bool WantsQuote(InstrumentId option, Side side) const;
+  // The quote that it would like to have there, with a quantity of 0 if none,
+  // as before it knows prices.
+  [[nodiscard]] OrderState::Quote WantedQuote(InstrumentId option,
+                                              Side side) const;
 
  private:
   // A setting that the exchange has to confirm.
@@ -130,6 +136,7 @@ class HotPath {
   }
   void ReadFuture();
   void NoticeSight(TimeNs now);
+  void NoticeOldCurves(TimeNs now);
   void Reprice(const VolSurface& surface);
   void MeasureRisk();
   // Quotes again if all conditions hold, or notes when to try.
@@ -155,6 +162,8 @@ class HotPath {
   // Actions, in the order in which Continue() considers them.
   template <class Sink>
   void Continue(TimeNs now, Sink& sink);
+  template <class Sink>
+  void TellOwnOrders(Sink& sink);
   template <class Sink>
   void RepeatDeletion(TimeNs now, Sink& sink);
   template <class Sink>
@@ -197,8 +206,9 @@ class HotPath {
 
   // The market
   FeedHandler feed_;
-  std::optional<VolSurface> surface_;
-  std::vector<OptionPrice> prices_;  // empty until all is known
+  std::optional<SurfaceUpdate> surface_;
+  std::array<bool, kMaxExpiries> is_old_{};  // the curve of the expiry
+  std::vector<OptionPrice> prices_;          // empty until all is known
   // The future's best prices after the last whole transaction in which they
   // were valid, and their middle
   Price best_bid_ = {};
@@ -209,6 +219,7 @@ class HotPath {
 
   // Quotes and positions
   OrderState orders_;
+  std::optional<OwnOrders> untold_orders_;  // FitPath does not know them yet
   MessageBudget budget_;
   Quoter quoter_;
   EdgeRate edge_rate_;
@@ -257,8 +268,8 @@ void HotPath::OnFeedPacket(TimeNs now, FeedStream stream,
 }
 
 template <class Sink>
-void HotPath::OnSurface(TimeNs now, const VolSurface& surface, Sink& sink) {
-  surface_ = surface;
+void HotPath::OnSurface(TimeNs now, const SurfaceUpdate& update, Sink& sink) {
+  surface_ = update;
   prices_are_old_ = true;
   Continue(now, sink);
 }
@@ -291,6 +302,7 @@ void HotPath::OnConnected(TimeNs now, Sink& sink) {
 
 template <class Sink>
 void HotPath::OnDisconnected(TimeNs now, Sink& sink) {
+  if (orders_.HasRequestsInFlight()) sink.LoseOwnOrders();
   Reset();
   Continue(now, sink);
 }
@@ -303,6 +315,8 @@ void HotPath::OnOrderBytes(TimeNs now, std::span<const std::byte> bytes,
       decoder_.Feed(bytes, [&](std::span<const std::byte> message) {
         const bool is_possible =
             LengthFitsType(message) && OnResponse(now, message);
+        // Orders of others may lie between those of two answers.
+        TellOwnOrders(sink);
         if (Load<MessageHeader>(message).type != MessageType::kServerHeartbeat)
           Write(now, Summarise(message), sink);
         return is_possible;
@@ -312,11 +326,20 @@ void HotPath::OnOrderBytes(TimeNs now, std::span<const std::byte> bytes,
 }
 
 template <class Sink>
+void HotPath::TellOwnOrders(Sink& sink) {
+  // After the loss of an answer, only the next logon makes the news complete.
+  if (is_logged_on_ && untold_orders_ && sink.SendOwnOrders(*untold_orders_))
+    untold_orders_.reset();
+}
+
+template <class Sink>
 void HotPath::Continue(TimeNs now, Sink& sink) {
   wake_ = kNever;
   NoticeSight(now);
+  NoticeOldCurves(now);
+  TellOwnOrders(sink);
   if (prices_are_old_ && surface_ && future_ != Price()) {
-    Reprice(*surface_);
+    Reprice(surface_->surface);
     Write(now, Repriced{.packet = feed_.next_seq() - 1, .future = future_},
           sink);
   }

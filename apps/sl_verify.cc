@@ -25,7 +25,7 @@ namespace strikeline {
 namespace {
 
 constexpr const char* kUsage =
-    R"(sl_verify --world JOURNAL... --maker JOURNAL... --wire-log LOG...
+    R"(sl_verify --world JOURNAL... --maker JOURNAL... --wire-log LOG... [--fit-log LOG...]
 Each program's files in the order of its processes, which must all have the same
 limits. Prints one line of JSON. The exit status is 1 if something is wrong and 2
 if a file cannot be used.)";
@@ -34,6 +34,7 @@ struct Files {
   std::vector<std::string> world;
   std::vector<std::string> maker;
   std::vector<std::string> wire_logs;
+  std::vector<std::string> fit_logs;
 };
 
 Files ReadOptions(std::span<char* const> arguments) {
@@ -46,6 +47,8 @@ Files ReadOptions(std::span<char* const> arguments) {
       list = &files.maker;
     } else if (argument == "--wire-log") {
       list = &files.wire_logs;
+    } else if (argument == "--fit-log") {
+      list = &files.fit_logs;
     } else if (argument.starts_with("--") || list == nullptr) {
       throw UserError(kUsage);
     } else {
@@ -109,17 +112,28 @@ int Main(std::span<char* const> arguments) {
     verifier.AddMakerJournal(OpenJournal(path, file));
   }
   std::vector<std::string> errors;
+  const auto replay = [&errors](const FileStart& log, auto replay_path,
+                                std::int64_t& messages) {
+    const SimConfig own = ReadConfig(log.config).scenario.config;
+    const ReplayResult result =
+        replay_path(log.rest, own.maker, MakeExchangeRules(own.world),
+                    MakeContracts(own.world));
+    messages += result.messages;
+    if (!result.error.empty()) errors.push_back("replay: " + result.error);
+  };
   std::int64_t messages = 0;
   for (const std::string& path : files.wire_logs) {
     const MappedFile file(path);
     const FileStart log = OpenWireLog(path, file);
     verifier.AddWireLog(log.rest);
-    const SimConfig own = ReadConfig(log.config).scenario.config;
-    const ReplayResult result =
-        Replay(log.rest, own.maker, MakeExchangeRules(own.world),
-               MakeContracts(own.world), MakeSurface(own.world));
-    messages += result.messages;
-    if (!result.error.empty()) errors.push_back("replay: " + result.error);
+    replay(log, ReplayHotPath, messages);
+  }
+  std::int64_t surfaces = 0;
+  for (const std::string& path : files.fit_logs) {
+    const MappedFile file(path);
+    const FileStart log = OpenWireLog(path, file);
+    verifier.AddFitLog(log.rest);
+    replay(log, ReplayFitPath, surfaces);
   }
   verifier.Finish();
   errors.insert(errors.end(), verifier.errors().begin(),
@@ -140,7 +154,12 @@ int Main(std::span<char* const> arguments) {
       {"epochs", counts.epochs},
       {"killed_processes", counts.killed_processes},
       {"packets_dropped", counts.packets_dropped},
-      {"replayed_messages", messages}};
+      {"fits", counts.fits},
+      {"accepted_fits", counts.accepted_fits},
+      {"doubtful_fits", counts.doubtful_fits},
+      {"own_orders", counts.own_orders},
+      {"replayed_messages", messages},
+      {"replayed_surfaces", surfaces}};
   std::cout << "{";
   for (const auto& [name, value] : numbers)
     std::cout << "\"" << name << "\": " << value << ", ";

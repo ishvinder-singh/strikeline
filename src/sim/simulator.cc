@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <string>
@@ -17,9 +18,10 @@
 #include "exchange/exchange_config.h"
 #include "journal/journal.h"
 #include "journal/records.h"
+#include "maker/fit_path.h"
 #include "maker/hot_path.h"
 #include "maker/maker_config.h"
-#include "pricing/vol_surface.h"
+#include "maker/path_messages.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
@@ -100,8 +102,10 @@ void Simulator::Run() {
     const TimeNs client =
         std::max({client_inputs_.empty() ? client_.NextTimer() : now_,
                   client_free_, now_});
+    const TimeNs fit = std::max(client_.NextFitTimer(), now_);
     // At the same time, the first in this list comes first.
-    const TimeNs time = std::min({event, next.start, exchange_timer, client});
+    const TimeNs time =
+        std::min({event, next.start, exchange_timer, client, fit});
     if (time > input_.config.world.duration) break;
     now_ = time;
     if (event == time) {
@@ -120,8 +124,12 @@ void Simulator::Run() {
     } else if (exchange_timer == time) {
       const CoreScope core(true);
       world_.exchange().OnTimer(now_, *this);
-    } else {
+    } else if (client == time) {
       RunClient();
+    } else {
+      const CoreScope core(true);
+      client_.OnFitTimer(now_, *this);
+      SL_CHECK(outgoing_.empty() && !client_closes_);
     }
     CheckMaker();
   }
@@ -157,12 +165,14 @@ void Simulator::CheckMaker() {
     checked_harm_ = last_harm();
     maker_invariants_.OnHarm(checked_harm_);
   }
+  if (const FitPath* const fit_path = client_.fit_path())
+    maker_invariants_.CheckFit(now_, fit_path->inputs());
   if (const auto allowed = TimeToRecover()) {
     maker_invariants_.CheckRecovery(
         now_, *allowed,
         client_.BeliefAbout(Product::kFuture).has_value() &&
             client_.BeliefAbout(Product::kOptions).has_value(),
-        *maker, world_.exchange());
+        *maker, world_);
   }
 }
 
@@ -215,6 +225,14 @@ void Simulator::OnEvent(const Event& event) {
     case EventType::kClientEnd:
       client_inputs_.push_back(event);
       break;
+    case EventType::kSurface:
+      if (event.time - input_.config.fit_cost < client_start_) {
+        // The process that made this fit has ended.
+        free_buffers_.push_back(event.buffer);
+      } else {
+        client_inputs_.push_back(event);
+      }
+      break;
     case EventType::kDeparture:
       SendBytes(EventType::kExchangeBytes, event.connection,
                 buffers_[event.buffer]);
@@ -242,6 +260,9 @@ void Simulator::OnFault(const Fault& fault) {
   } else if (fault.type == FaultType::kPause) {
     client_free_ = std::max(client_free_, now_) + fault.duration;
     last_harm_ = client_free_;
+  } else if (fault.type == FaultType::kNoFit) {
+    no_fit_until_ = std::max(no_fit_until_, now_ + fault.duration);
+    last_harm_ = std::max(last_harm_, no_fit_until_);
   } else if (fault.type == FaultType::kClientRestart) {
     RestartClient();
   } else if (fault.type == FaultType::kSnapshot) {
@@ -320,7 +341,14 @@ void Simulator::HandClientInput(const Event& input) {
       free_buffers_.push_back(input.buffer);
       break;
     case EventType::kSurface:
-      client_.OnSurface(now_, world_.surface(), *this);
+      if (const auto surface = SurfaceForClient()) {
+        client_.OnSurface(now_, *surface, *this);
+      } else {
+        SurfaceUpdate update;
+        std::memcpy(&update, buffers_[input.buffer].data(), sizeof(update));
+        client_.OnSurface(now_, update, *this);
+        free_buffers_.push_back(input.buffer);
+      }
       break;
     default:
       OnClientEnd(input.connection);
@@ -328,11 +356,14 @@ void Simulator::HandClientInput(const Event& input) {
   }
 }
 
-std::optional<VolSurface> Simulator::SurfaceForClient() const {
+std::optional<SurfaceUpdate> Simulator::SurfaceForClient() const {
   const SimConfig& config = input_.config;
-  if (config.maker.vol_source == "true") return world_.surface();
-  if (config.maker.vol_source == "fixed")
-    return MakeFixedSurface(config.maker, world_.contracts());
+  if (config.maker.vol_source == "true")
+    return SurfaceUpdate{.surface = world_.surface()};
+  if (config.maker.vol_source == "fixed") {
+    return SurfaceUpdate{
+        .surface = MakeFixedSurface(config.maker, world_.contracts())};
+  }
   return std::nullopt;
 }
 
@@ -349,14 +380,17 @@ void Simulator::OnClientEnd(ConnectionId connection) {
 
 void Simulator::RestartClient() {
   const CoreScope core(false);  // a start may allocate memory
+  const bool fits = input_.config.maker.vol_source == "fitted";
   for (const Event& input : client_inputs_) {
     if (input.type == EventType::kPacket ||
-        input.type == EventType::kClientBytes) {
+        input.type == EventType::kClientBytes ||
+        (input.type == EventType::kSurface && fits)) {
       free_buffers_.push_back(input.buffer);
     }
   }
   client_inputs_.clear();
   client_free_ = now_;
+  client_start_ = now_;
   Connection& connection = connections_[connection_];
   if (std::exchange(connection.client_open, false) && !connection.cut)
     SendEnd(EventType::kExchangeEnd, connection_);
@@ -405,6 +439,14 @@ void Simulator::Send(std::span<const std::byte> message) {
 }
 
 void Simulator::CloseConnection() { client_closes_ = true; }
+
+void Simulator::SendSurface(const SurfaceUpdate& update) {
+  const CoreScope core(false);
+  if (now_ < no_fit_until_) return;
+  Push({.time = now_ + input_.config.fit_cost,
+        .type = EventType::kSurface,
+        .buffer = StoreBytes(std::as_bytes(std::span(&update, 1)))});
+}
 
 // The exchange
 

@@ -29,9 +29,10 @@ DELETE_ALL_QUOTES = 4
 FILL = 72
 WORLD_ADDRESS = "10.77.0.1"
 MAKER_ADDRESS = "10.77.0.2"
-# The processor of each thread. Needs four, one of them for everything else.
-HOT_CPU, RECORD_CPU, WORLD_CPU = 1, 2, 3
-CPUS = [f"live.cpu_hot={HOT_CPU}", f"live.cpu_record={RECORD_CPU}", f"live.cpu_world={WORLD_CPU}"]
+# The processor of each thread. The one of the fit path is often idle, so everything else may use it too.
+FIT_CPU, HOT_CPU, RECORD_CPU, WORLD_CPU = 0, 1, 2, 3
+CPUS = [f"live.cpu_fit={FIT_CPU}", f"live.cpu_hot={HOT_CPU}", f"live.cpu_record={RECORD_CPU}",
+        f"live.cpu_world={WORLD_CPU}"]  # fmt: skip
 PAUSE = 1  # seconds without a world, when it starts again
 STATE_ENTRY = 72  # bytes in the exchange's state file
 # 500 moves per second, so that 5% loss on each line hits some packets twice.
@@ -98,7 +99,7 @@ class Run:
         self.directory.mkdir(parents=True)
         self.settings = settings
         self.processes = []
-        self.files = {"world": [], "maker": [], "wire-log": []}
+        self.files = {"world": [], "maker": [], "wire-log": [], "fit-log": []}
 
     def __enter__(self):
         return self
@@ -128,9 +129,11 @@ class Run:
         return self._start("world", [f"world.duration={seconds}s", state, *settings], prepare)
 
     def start_maker(self):
-        wire_log = self.directory / f"maker{len(self.files['maker']) + 1}.slw"
-        self.files["wire-log"].append(wire_log)
-        return self._start("maker", [f"live.wire_log={wire_log}"])
+        number = len(self.files["maker"]) + 1
+        logs = [self.directory / f"maker{number}.slw", self.directory / f"fit{number}.slw"]
+        self.files["wire-log"].append(logs[0])
+        self.files["fit-log"].append(logs[1])
+        return self._start("maker", [f"live.wire_log={logs[0]}", f"live.fit_log={logs[1]}"])
 
     def journals(self, program):
         return [list(Journal(path.read_bytes())) for path in self.files[program]]
@@ -159,11 +162,15 @@ def check(condition, what):
         raise AssertionError(what)
 
 
-def check_activity(found, needed=("trades", "hedges", "mass_quotes", "audits", "replayed_messages")):
+def check_activity(found, needed=("trades", "hedges", "mass_quotes", "audits", "replayed_messages", "accepted_fits",
+                                 "own_orders", "replayed_surfaces")):  # fmt: skip
     for name in needed:
         check(found[name] > 0, f"no {name}")
     check(found["killed_processes"] == 0, "a process has not ended in order")
-    check(found["packets_dropped"] == 0, "the hot thread was too slow for the feed")
+    check(found["packets_dropped"] == 0, "the hot path or the fit path was too slow for the feed")
+    # A few are possible when a busy machine stops the hot thread for longer than orders need to settle. A doubtful one
+    # counts once for its three expiries, so this allows 10%.
+    check(found["doubtful_fits"] * 30 <= found["fits"], "the fit path often learns of own orders too late")
 
 
 def fills_of(records):
@@ -180,6 +187,13 @@ def status_of(process, key):
     return next(line for line in status.splitlines() if line.startswith(key + ":")).split()[1]
 
 
+def processors_of(process):
+    """Those that each of its threads may use."""
+    threads = Path(f"/proc/{process.pid}/task").glob("*/status")
+    lines = [line for thread in threads for line in thread.read_text().splitlines()]
+    return sorted(line.split()[1] for line in lines if line.startswith("Cpus_allowed_list:"))
+
+
 def kernel_loopback(run, network):
     # Neither program needs to know what concerns only the other one.
     world = run.start_world(32, "maker.max_position=1", "maker.quote_size=1", "world.snipers=3")
@@ -187,6 +201,7 @@ def kernel_loopback(run, network):
     time.sleep(30)
     # The numbers of a process are those of its main thread, which is the hot one.
     check(status_of(maker, "Cpus_allowed_list") == str(HOT_CPU), "the hot thread is not bound to its processor")
+    check(processors_of(maker) == sorted(map(str, (FIT_CPU, HOT_CPU, RECORD_CPU))), "a thread is not bound to its own")
     stop(maker)
     stop(world)
     check_activity(run.verify())
@@ -284,6 +299,8 @@ def check_return(run):
     away = (back - offline) / 1e9
     print(f"    offline for {away:.2f} s")
     check(PAUSE - 0.2 < away < PAUSE + 5, "it noticed the end or the return of the world too late")
+    silent = {record.fields["channel"] for record in records if record.name == "SilenceStarted"}
+    check(silent == {1, 2}, "the hot path or the fit path has not noticed that its feed was silent")
 
 
 def world_crash(run, network):
@@ -315,7 +332,7 @@ def restart_both(run, network):
         stop(maker)
         stop(world)
     # 3 s may be too short for a hedge.
-    check_activity(run.verify(), needed=("trades", "mass_quotes", "replayed_messages"))
+    check_activity(run.verify(), needed=("trades", "mass_quotes", "replayed_messages", "own_orders"))
     first, second = map(fills_of, run.journals("maker"))
     check(len(first) > 0, "the first market maker has not traded")
     check(first.items() <= second.items(), "the second one has not heard of all fills")
@@ -475,7 +492,7 @@ def latency_measurement(run, network):
     """analysis/latency.py works. Its numbers mean nothing here."""
     result = run.directory / "latency.json"
     script = [sys.executable, str(ROOT / "analysis/latency.py"), str(run.build)]
-    options = ["--cpus", f"{HOT_CPU},{RECORD_CPU},{WORLD_CPU}", "--runs", "1", "--seconds", "5"]
+    options = ["--cpus", f"{HOT_CPU},{FIT_CPU},{RECORD_CPU},{WORLD_CPU}", "--runs", "1", "--seconds", "5"]
     subprocess.run([*script, *options, "--output", str(result)], check=True, stdout=subprocess.DEVNULL)
     [measured] = json.loads(result.read_text())["runs"]
     print(f"    {measured['reactions']} reactions, {measured['unprotected_moves']} moves without one")

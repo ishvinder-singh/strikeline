@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <thread>
 
 #include "journal/journal.h"
 #include "journal/records.h"
@@ -30,12 +31,12 @@ TEST(Recorder, WritesEverythingBeforeItEnds) {
   const std::string path = PathOf("recorder_test.slj");
   JournalRing ring(1 << 14);
   Recorder recorder({.journal = path,
-                     .wire_log = {},
+                     .wire_logs = {},
                      .program = Program::kLiveWorld,
                      .seed = 7,
                      .commit = "abc",
                      .config = "text"},
-                    ring, nullptr);
+                    {&ring});
   for (std::uint32_t i = 0; i < kRecords; ++i)
     ring.Write(MakeRecord(i, Actor::kExchange, EpochStarted{.epoch = i}));
   ring.WriteLast(MakeRecord(kRecords, Actor::kExchange, Losses{}));
@@ -54,6 +55,39 @@ TEST(Recorder, WritesEverythingBeforeItEnds) {
   EXPECT_EQ(records[kRecords].type, RecordType::kLosses);
 }
 
+// The last record shows that a process has ended in order.
+TEST(Recorder, WritesTheLastRecordOfTheFirstRingLast) {
+  constexpr std::uint32_t kRecords = 3'000;
+  const std::string path = PathOf("recorder_test_two.slj");
+  for (int run = 0; run < 50; ++run) {
+    JournalRing first(1 << 12);
+    JournalRing second(1 << 12);
+    Recorder recorder({.journal = path,
+                       .wire_logs = {},
+                       .program = Program::kLiveMaker,
+                       .seed = 7,
+                       .commit = "abc",
+                       .config = ""},
+                      {&first, &second});
+    std::thread other([&second] {
+      for (std::uint32_t i = 0; i < kRecords; ++i)
+        second.WriteLast(MakeRecord(i, Actor::kFitPath, EpochStarted{}));
+    });
+    first.WriteLast(MakeRecord(0, Actor::kHotPath, EpochStarted{}));
+    other.join();
+    first.WriteLast(MakeRecord(kRecords, Actor::kHotPath, Losses{}));
+    recorder.Finish();
+
+    std::ifstream file(path, std::ios::binary);
+    const std::string content{std::istreambuf_iterator<char>(file), {}};
+    const auto journal = JournalReader::Open(std::as_bytes(std::span(content)));
+    if (!journal) FAIL() << "not a journal";
+    const JournalReader& records = *journal;
+    ASSERT_EQ(records.size(), kRecords + 2);
+    ASSERT_EQ(records[kRecords + 1].type, RecordType::kLosses);
+  }
+}
+
 // The thread that trades must not wait for a disk that is full.
 TEST(Recorder, KeepsEmptyingTheRingAfterAnError) {
   const auto old_handler = std::signal(SIGXFSZ, SIG_IGN);
@@ -65,12 +99,12 @@ TEST(Recorder, KeepsEmptyingTheRingAfterAnError) {
   {
     JournalRing ring(64);
     Recorder recorder({.journal = PathOf("recorder_test_full.slj"),
-                       .wire_log = {},
+                       .wire_logs = {},
                        .program = Program::kLiveWorld,
                        .seed = 7,
                        .commit = "abc",
                        .config = ""},
-                      ring, nullptr);
+                      {&ring});
     for (int i = 0; i < 1'000; ++i)
       ring.WriteLast(MakeRecord(i, Actor::kExchange, EpochStarted{}));
     EXPECT_THROW(recorder.Finish(), std::system_error);

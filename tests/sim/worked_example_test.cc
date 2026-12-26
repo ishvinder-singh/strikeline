@@ -17,6 +17,7 @@
 #include "journal/journal.h"
 #include "journal/records.h"
 #include "maker/hot_path.h"
+#include "maker/path_messages.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
@@ -72,6 +73,9 @@ class TapedMaker final : public MakerClient {
       sink_.Send(message);
     }
     void CloseConnection() override { sink_.CloseConnection(); }
+    void SendSurface(const SurfaceUpdate& update) override {
+      sink_.SendSurface(update);
+    }
     void Journal(const Record& record) override { sink_.Journal(record); }
 
    private:

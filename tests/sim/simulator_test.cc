@@ -202,7 +202,7 @@ TEST(Sim, SameSeedSameJournal) {
             HashJournal(first.simulator->journal()));
   // The same on every platform. It changes with every change of the behaviour
   // or of the journal's format.
-  EXPECT_EQ(HashJournal(first.simulator->journal()), 7641520038625637362u);
+  EXPECT_EQ(HashJournal(first.simulator->journal()), 9436528418995727544u);
 }
 
 TEST(Journal, ContainsFullConfig) {

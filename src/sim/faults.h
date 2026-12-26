@@ -26,6 +26,7 @@ enum class FaultType : std::uint8_t {
   kPause,          // the client does nothing for a time
   kClientRestart,  // the client loses its memory and its connection
   kRestart,        // of the exchange
+  kNoFit,          // the market maker's fits have no results for a time
   kSnapshot,       // no fault: a snapshot of the future outside the schedule
 };
 
@@ -52,10 +53,11 @@ struct Fault {
 [[nodiscard]] std::string Describe(const Fault& fault);
 
 // The faults of a profile, "calm", "lossy" or "hostile". They begin in the
-// first half of the run, so that the second half can show the recovery.
+// first half of the run, so that the second half can show the recovery. Only a
+// market maker that `fits` the volatility can have the fault kNoFit.
 [[nodiscard]] std::vector<Fault> DrawFaults(std::string_view profile,
-                                            std::uint64_t seed,
-                                            TimeNs duration);
+                                            std::uint64_t seed, TimeNs duration,
+                                            bool fits = false);
 
 // Leaves out faults one by one for as long as `fails` says that the rest still
 // makes the run fail. In the end, every fault that is left is needed.

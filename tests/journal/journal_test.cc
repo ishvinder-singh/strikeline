@@ -49,7 +49,8 @@ std::vector<Record> OneOfEach() {
                                 .seq = 4'000'000'000,
                                 .window_used = 25,
                                 .message_type = 3,
-                                .reject_reason = 9}),
+                                .reject_reason = 9,
+                                .rejected_sides = 40'000}),
       MakeRecord(4, kExchange,
                  QuoteChange{.order_id = ~std::uint64_t{0},
                              .participant = 1,
@@ -132,6 +133,21 @@ std::vector<Record> OneOfEach() {
                            .qty = 27,
                            .side = Side::kAsk}),
       MakeRecord(26, kHotPath, KillSwitch{.reason = 2}),
+      MakeRecord(26, Actor::kFitPath,
+                 FitDone{.future = 499'987.5,
+                         .error = 1e-12,
+                         .packet = std::uint64_t{1} << 40,
+                         .doubtful_fits = 3,
+                         .options = 33,
+                         .expiry = 2,
+                         .outcome = FitOutcome::kButterflyArbitrage}),
+      MakeRecord(26, Actor::kFitPath,
+                 CurveAccepted{.a = -0.001,
+                               .b = 0.5,
+                               .rho = -0.75,
+                               .m = 0.125,
+                               .sigma = 0.1,
+                               .expiry = 1}),
       MakeRecord(27, kExchange,
                  PacketTiming{.seq = 90, .due = -5, .sending = 28}),
       MakeRecord(28, kHotPath,
@@ -174,7 +190,8 @@ TEST(Journal, ReadsWhatItWrote) {
   // Every actor counts its own records.
   EXPECT_EQ(Describe((*reader)[3]),
             "3 exchange #1 RequestHandled participant=1 seq=4000000000 "
-            "window_used=25 message_type=3 reject_reason=9");
+            "window_used=25 message_type=3 reject_reason=9 "
+            "rejected_sides=40000");
   EXPECT_EQ(BodyOf<MatchMade>((*reader)[5]).trade_id, 11u);
 }
 

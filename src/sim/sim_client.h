@@ -11,8 +11,9 @@
 #include "base/types.h"
 #include "book/order_book.h"
 #include "journal/records.h"
+#include "maker/fit_path.h"
 #include "maker/hot_path.h"
-#include "pricing/vol_surface.h"
+#include "maker/path_messages.h"
 #include "protocol/feed_messages.h"
 
 namespace strikeline {
@@ -28,6 +29,8 @@ class ClientSink {
   // One whole message.
   virtual void Send(std::span<const std::byte> message) = 0;
   virtual void CloseConnection() = 0;
+  // Its fit has found new volatilities.
+  virtual void SendSurface(const SurfaceUpdate& update) = 0;
   virtual void Journal(const Record& record) = 0;
 };
 
@@ -44,8 +47,8 @@ struct PacketId {
 //
 // It handles one event at a time and needs time for that, as the configuration
 // says. Events that arrive meanwhile wait, and `now` is the time at which the
-// client picks the event up. Only packets of the options' channel do not wait,
-// and it must not send anything because of them.
+// client picks the event up. Only packets of the options' channel and the fit's
+// timer do not wait, and it must not send messages because of them.
 class SimClient {
  public:
   SimClient() = default;
@@ -59,9 +62,14 @@ class SimClient {
   virtual void OnTimer(TimeNs now, ClientSink& sink) = 0;
   [[nodiscard]] virtual TimeNs NextTimer() const = 0;
 
-  // The volatility of all options, if the configuration lets the market maker
-  // know the true one: at the start, and after each change.
-  virtual void OnSurface(TimeNs /*now*/, const VolSurface& /*surface*/,
+  // The part of the client that has the options' channel works at the same time
+  // as the rest.
+  virtual void OnFitTimer(TimeNs /*now*/, ClientSink& /*sink*/) {}
+  [[nodiscard]] virtual TimeNs NextFitTimer() const { return kNever; }
+
+  // The volatility of all options: at the start and after each change if the
+  // configuration tells it to the market maker, or as its own fit has found it.
+  virtual void OnSurface(TimeNs /*now*/, const SurfaceUpdate& /*update*/,
                          ClientSink& /*sink*/) {}
   // The process starts again and has lost its memory and its connection.
   virtual void OnRestart(TimeNs now) = 0;
@@ -83,6 +91,7 @@ class SimClient {
       Product channel) const = 0;
   // The client's market maker, if it has one.
   [[nodiscard]] virtual const HotPath* maker() const { return nullptr; }
+  [[nodiscard]] virtual const FitPath* fit_path() const { return nullptr; }
 };
 
 }  // namespace strikeline

@@ -286,10 +286,15 @@ void Exchange::OnMassQuote(TimeNs now, ParticipantId participant,
 
   const OrderId first_id = matching_.next_order_id();
   std::array<std::byte, MassQuoteAckLength(kMaxQuoteEntries)> response{};
+  std::uint16_t rejected_sides = 0;
   for (std::size_t i = 0; i < count; ++i) {
-    response[sizeof(MassQuoteAck) + i] =
-        std::byte{matching_.EnterQuote(participant, entries[i])};
+    const std::uint8_t status = matching_.EnterQuote(participant, entries[i]);
+    response[sizeof(MassQuoteAck) + i] = std::byte{status};
+    for (const Side side : kSides) {
+      if (StatusOf(side, status) >= QuoteStatus::kWouldCross) ++rejected_sides;
+    }
   }
+  if (request_) request_->rejected_sides = rejected_sides;
   const bool any_new = matching_.next_order_id() != first_id;
   const std::size_t length = MassQuoteAckLength(count);
   const MassQuoteAck ack{

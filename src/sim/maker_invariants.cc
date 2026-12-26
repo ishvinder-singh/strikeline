@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -14,12 +15,14 @@
 #include "book/order_book.h"
 #include "exchange/exchange.h"
 #include "journal/records.h"
+#include "maker/fit_inputs.h"
 #include "maker/hot_path.h"
 #include "maker/maker_config.h"
 #include "maker/order_state.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
 #include "sim/sim_config.h"
+#include "world/world.h"
 #include "world/world_config.h"
 
 namespace strikeline {
@@ -27,6 +30,15 @@ namespace {
 
 bool IsPrice(Price price) {
   return price.units() > 0 && price.units() % TickOf(Product::kOptions) == 0;
+}
+
+// Whether a new order would find another one to trade with.
+bool CouldTrade(const OrderBook& book, InstrumentId instrument, Side side,
+                Price price) {
+  const OrderBook::Slot best = book.Front(instrument, Opposite(side));
+  if (best == OrderBook::kNoSlot) return false;
+  const Price resting = book.order(best).price;
+  return side == Side::kBid ? price >= resting : price <= resting;
 }
 
 std::string NameOf(InstrumentId instrument, Side side) {
@@ -45,6 +57,7 @@ MakerInvariants::MakerInvariants(const SimConfig& config)
           2 * ((option_count_ + max_entries_ - 1) / max_entries_)),
       has_allowance_(config.maker.jitter_allowance > 0 ||
                      config.delay_jitter == 0),
+      has_wrong_prices_(config.maker.vol_source == "fixed"),
       limit_window_(config.world.throttle_window),
       // Hardly any random delay is 20 times as long as their mean.
       largest_delay_(config.delay_tcp + 20 * config.delay_jitter),
@@ -84,7 +97,18 @@ void MakerInvariants::OnRecord(const Record& record) {
       last_received_ = BodyOf<ResponseReceived>(record).seq;
       must_check_ = true;
       break;
-    case RecordType::kQuoteChange:
+    case RecordType::kQuoteChange: {
+      const auto change = BodyOf<QuoteChange>(record);
+      // A new order has the highest ID. No order leaves 0.
+      if (change.participant == kMaker &&
+          change.order_id > (own_orders_.empty() ? 0 : own_orders_.back()))
+        own_orders_.push_back(change.order_id);
+      must_check_ = true;
+      break;
+    }
+    case RecordType::kFitDone:
+      doubtful_fits_ = BodyOf<FitDone>(record).doubtful_fits;
+      break;
     case RecordType::kRequestSent:
       must_check_ = true;
       break;
@@ -194,6 +218,8 @@ void MakerInvariants::OnResponse(std::span<const std::byte> bytes) {
 void MakerInvariants::OnRestart() {
   delivered_ = 0;
   std::ranges::fill(known_positions_, 0);
+  doubtful_fits_.reset();
+  uncounted_fit_.reset();
 }
 
 // The state of the market maker
@@ -276,6 +302,27 @@ void MakerInvariants::CheckQuotes(TimeNs now, const HotPath& maker,
   }
 }
 
+void MakerInvariants::CheckFit(TimeNs now, const FitInputs& inputs) {
+  const auto doubtful_fits = std::exchange(doubtful_fits_, std::nullopt);
+  if (!doubtful_fits) return;
+  if (uncounted_fit_ && *doubtful_fits > uncounted_fit_->doubtful_fits)
+    uncounted_fit_.reset();
+  const bool used_own_orders =
+      std::ranges::any_of(inputs.used_orders(), [this](OrderId id) {
+        return std::binary_search(own_orders_.begin(), own_orders_.end(), id);
+      });
+  if (used_own_orders && !uncounted_fit_)
+    uncounted_fit_ = {.time = now, .doubtful_fits = *doubtful_fits};
+  // The answer that names these orders, or the end of the connection
+  const TimeNs allowed = kSecond + 2 * largest_delay_;
+  if (uncounted_fit_ &&
+      now - std::max({uncounted_fit_->time, harmed_until_, stalled_until_}) >
+          allowed) {
+    Fail("own_orders", now,
+         "a fit has taken the market maker's orders for those of others");
+  }
+}
+
 // Recovery
 
 void MakerInvariants::OnHarm(TimeNs until) {
@@ -292,12 +339,11 @@ void MakerInvariants::OnStall(TimeNs until) {
 
 void MakerInvariants::CheckRecovery(TimeNs now, TimeNs allowed,
                                     bool books_are_complete,
-                                    const HotPath& maker,
-                                    const Exchange& exchange) {
+                                    const HotPath& maker, const World& world) {
   if (now < next_look_) return;
   // In a busy market, a policy may always have some quotes to replace.
   const int percent = recovered_at_ > harmed_until_ ? 75 : 90;
-  if (books_are_complete && HasRecovered(now, percent, maker, exchange)) {
+  if (books_are_complete && HasRecovered(now, percent, maker, world)) {
     recovered_at_ = now;
     next_look_ = now + kSecond;
   } else if (now - std::max({recovered_at_, harmed_until_, hedged_at_}) >
@@ -308,12 +354,12 @@ void MakerInvariants::CheckRecovery(TimeNs now, TimeNs allowed,
   }
 }
 
-// If the messages suffice, most quotes must rest. They may not suffice if
-// the exchange has just deleted all quotes to protect the market maker: to come
+// If the messages suffice, most quotes must rest. They may not suffice if the
+// exchange has just deleted all quotes to protect the market maker: to come
 // back takes messages from the same window.
 bool MakerInvariants::HasRecovered(TimeNs now, int percent,
                                    const HotPath& maker,
-                                   const Exchange& exchange) const {
+                                   const World& world) const {
   if (maker.state() != MakerState::kQuoting) return false;
   if (!has_messages_to_spare_ || now < protected_until_) return true;
   int wanted = 0;
@@ -321,12 +367,29 @@ bool MakerInvariants::HasRecovered(TimeNs now, int percent,
   for (std::size_t i = 1; i <= option_count_; ++i) {
     const auto option = static_cast<InstrumentId>(i);
     for (const Side side : kSides) {
-      if (!maker.WantsQuote(option, side)) continue;
+      const OrderState::Quote quote = maker.WantedQuote(option, side);
+      if (quote.qty == 0) continue;
+      if (world.exchange().FindQuote(kMaker, option, side) != nullptr) {
+        ++resting;
+      } else if (MayBeRefused(option, side, quote.price, world)) {
+        continue;
+      }
       ++wanted;
-      if (exchange.FindQuote(kMaker, option, side) != nullptr) ++resting;
     }
   }
   return 100 * resting >= percent * wanted;
+}
+
+bool MakerInvariants::MayBeRefused(InstrumentId option, Side side, Price price,
+                                   const World& world) const {
+  if (!CouldTrade(world.exchange().book(Product::kOptions), option, side,
+                  price)) {
+    return false;
+  }
+  if (has_wrong_prices_) return true;
+  const auto own = static_cast<double>(price.units());
+  const double value = world.TrueValue(option);
+  return side == Side::kBid ? own <= value : own >= value;
 }
 
 void MakerInvariants::Fail(std::string invariant, TimeNs now,

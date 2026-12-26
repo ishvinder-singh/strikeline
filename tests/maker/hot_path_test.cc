@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "book/order_book.h"
 #include "feed/feed_handler.h"
 #include "journal/records.h"
+#include "maker/path_messages.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
@@ -29,6 +31,7 @@ namespace {
 
 using testing::ElementsAre;
 using testing::IsEmpty;
+using testing::Not;
 
 constexpr int kAllQuotes = 12;
 constexpr TimeNs kGrace = 200 * kMicrosecond;
@@ -261,6 +264,31 @@ TEST(Quoter, ShortGapCausesNoDelete) {
 }
 
 // Conditions for quoting
+
+// Nothing else happens at the time when the curve becomes old.
+TEST(Maker, WidensWhenItsCurveIsOld) {
+  Pit pit(QuietFeed());
+  const auto spread = [&pit] {
+    const auto& orders = pit.maker().orders();
+    return orders.Acknowledged(1, Side::kAsk).price.units() -
+           orders.Acknowledged(1, Side::kBid).price.units();
+  };
+  pit.Start();
+  pit.Advance(200 * kMillisecond);
+  const int normal = spread();
+  EXPECT_THAT(normal, testing::AllOf(testing::Ge(120), testing::Le(130)));
+  const TimeNs end = pit.now() + 300 * kMillisecond;
+  pit.GiveSurface(end);
+  pit.Advance(300 * kMillisecond - 1);
+  EXPECT_EQ(spread(), normal);
+  pit.Advance(1);
+  EXPECT_THAT(spread(), testing::AllOf(testing::Ge(360), testing::Le(370)));
+  EXPECT_EQ(pit.maker().state(), MakerState::kQuoting);
+  EXPECT_EQ(pit.resting_quotes(), kAllQuotes);
+  pit.Advance(200 * kMillisecond);
+  pit.GiveSurface();
+  EXPECT_EQ(spread(), normal);
+}
 
 TEST(Maker, StartsInAnyOrder) {
   std::array<int, 3> order = {0, 1, 2};
@@ -656,6 +684,94 @@ TEST(Hedger, UsesNoHalfTransaction) {
   pit.Trade(3, Side::kAsk, 100);
   EXPECT_EQ(pit.CountSent(MessageType::kNewOrder), 1);
   EXPECT_LE(std::abs(pit.maker().exposure().delta), 0.5);
+}
+
+// The IDs of the market maker's quotes, from the exchange's journal.
+std::set<OrderId> QuoteIds(const Pit& pit) {
+  std::set<OrderId> ids;
+  for (const Record& record : pit.records()) {
+    if (record.type != RecordType::kQuoteChange) continue;
+    const auto change = BodyOf<QuoteChange>(record);
+    if (change.order_id != 0) ids.insert(change.order_id);
+  }
+  return ids;
+}
+
+std::set<OrderId> IdsIn(const std::vector<OwnOrders>& ranges) {
+  std::set<OrderId> ids;
+  for (const OwnOrders& range : ranges)
+    for (OrderId id = range.first; id <= range.last; ++id) ids.insert(id);
+  return ids;
+}
+
+TEST(Maker, TellsFitPathWhichOrdersAreItsOwn) {
+  Pit pit;
+  pit.Start();
+  pit.Advance(200 * kMillisecond);
+  // The orders of earlier sessions are gone.
+  EXPECT_TRUE(pit.own_orders.at(0).empty());
+  const std::set<OrderId> told = IdsIn(pit.own_orders);
+  EXPECT_EQ(told.size(), 12u);
+  EXPECT_EQ(told, QuoteIds(pit));
+
+  // What finds no room is told in one piece as soon as there is some.
+  pit.own_orders.clear();
+  pit.takes_own_orders = false;
+  for (int i = 0; i < 3; ++i) {
+    pit.MoveFuture(500);
+    pit.Advance(200 * kMillisecond);
+  }
+  std::set<OrderId> later = QuoteIds(pit);
+  for (const OrderId id : told) later.erase(id);
+  ASSERT_GT(later.size(), 12u);
+  pit.takes_own_orders = true;
+  pit.Advance(200 * kMillisecond);
+  ASSERT_EQ(pit.own_orders.size(), 1u);
+  EXPECT_EQ(pit.own_orders[0].first, *later.begin());
+  EXPECT_EQ(pit.own_orders[0].last, *later.rbegin());
+}
+
+TEST(Maker, TellsFitPathOfEachAnswerSeparately) {
+  Pit pit;
+  pit.Start();
+  pit.Advance(200 * kMillisecond);
+  pit.joins_answers = true;
+  pit.HoldRequests();
+  pit.MoveFuture(500);
+  pit.Advance(kMillisecond);
+  ASSERT_GE(pit.CountSent(MessageType::kMassQuote), 3);
+  pit.ReleaseRequests();
+  pit.Advance(200 * kMillisecond);
+  EXPECT_EQ(IdsIn(pit.own_orders), QuoteIds(pit));
+}
+
+TEST(Maker, TellsFitPathOfLostAnswers) {
+  Pit pit;
+  pit.Start();
+  pit.Advance(200 * kMillisecond);
+  pit.Disconnect();
+  EXPECT_EQ(pit.lost_own_orders, 0);  // It knows all its orders.
+  pit.Connect();
+  pit.Advance(200 * kMillisecond);
+  ASSERT_EQ(pit.maker().state(), MakerState::kQuoting);
+
+  // The fit path has not heard of some orders yet either.
+  pit.takes_own_orders = false;
+  pit.MoveFuture(500);
+  pit.Advance(200 * kMillisecond);
+  pit.own_orders.clear();
+  pit.HoldRequests();
+  pit.MoveFuture(500);
+  pit.Disconnect();
+  EXPECT_EQ(pit.lost_own_orders, 1);
+  pit.takes_own_orders = true;
+  pit.Advance(10 * kMillisecond);
+  // Else the fit path would think that it knows everything.
+  EXPECT_THAT(pit.own_orders, IsEmpty());
+  pit.ReleaseRequests();
+  pit.Connect();
+  pit.Advance(200 * kMillisecond);
+  EXPECT_THAT(pit.own_orders, Not(IsEmpty()));
 }
 
 TEST(Hedger, WaitsWhileBlind) {

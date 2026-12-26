@@ -839,7 +839,8 @@ TEST(Exchange, JournalsWhatRequestsCause) {
   EXPECT_THAT(
       market.TakeRecords(),
       ElementsAre("RequestHandled participant=1 seq=2 window_used=0 "
-                  "message_type=3 reject_reason=0",
+                  "message_type=3 reject_reason=0 "
+                  "rejected_sides=0",
                   "QuoteChange order_id=3 participant=1 price=100 open_qty=5 "
                   "instrument=1 side=0",
                   "QuoteChange order_id=4 participant=1 price=120 open_qty=5 "
@@ -855,7 +856,8 @@ TEST(Exchange, JournalsWhatRequestsCause) {
   EXPECT_THAT(
       market.TakeRecords(),
       ElementsAre("RequestHandled participant=1 seq=3 window_used=0 "
-                  "message_type=3 reject_reason=0",
+                  "message_type=3 reject_reason=0 "
+                  "rejected_sides=1",
                   "QuoteChange order_id=4 participant=1 price=120 open_qty=2 "
                   "instrument=1 side=1",
                   "QuoteChange order_id=0 participant=1 price=0 open_qty=0 "
@@ -870,7 +872,8 @@ TEST(Exchange, JournalsWhatRequestsCause) {
       market.TakeRecords(),
       ElementsAre(
           "RequestHandled participant=5 seq=0 window_used=1 "
-          "message_type=5 reject_reason=0",
+          "message_type=5 reject_reason=0 "
+          "rejected_sides=0",
           "MatchMade trade_id=1 resting_participant=1 incoming_participant=5 "
           "price=100 qty=3 instrument=1 incoming_side=1 resting_is_quote=1",
           "QuoteChange order_id=3 participant=1 price=100 open_qty=2 "
@@ -882,7 +885,8 @@ TEST(Exchange, JournalsWhatRequestsCause) {
   market.EnterOrder(kSniper, Sell(0, 1, 100, 3, kIoc));
   EXPECT_THAT(market.TakeRecords(),
               ElementsAre("RequestHandled participant=5 seq=0 window_used=2 "
-                          "message_type=5 reject_reason=3"));
+                          "message_type=5 reject_reason=3 "
+                          "rejected_sides=0"));
 
   market.Send(anna, Heartbeat{.header = {}});
   market.TakeRecords();

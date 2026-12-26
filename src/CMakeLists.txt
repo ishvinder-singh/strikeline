@@ -21,8 +21,8 @@ sl_library(pricing LINKS sl_base SOURCES
 sl_library(world LINKS sl_base sl_protocol sl_book sl_exchange sl_pricing sl_journal SOURCES
   world/script.cc world/world.cc world/world_config.cc)
 sl_library(maker LINKS sl_base sl_protocol sl_book sl_feed sl_pricing sl_journal SOURCES
-  maker/hot_path.cc maker/maker_config.cc maker/message_budget.cc maker/order_state.cc maker/quoter.cc
-  maker/risk.cc)
+  maker/fit_inputs.cc maker/fit_path.cc maker/hot_path.cc maker/maker_config.cc maker/message_budget.cc
+  maker/order_state.cc maker/quoter.cc maker/risk.cc)
 sl_library(live LINKS sl_base sl_protocol sl_book sl_exchange sl_feed sl_pricing sl_journal sl_maker sl_world SOURCES
   live/clock.cc live/file.cc live/live_config.cc live/recorder.cc live/replay.cc live/state_file.cc live/verifier.cc
   live/wire_log.cc)

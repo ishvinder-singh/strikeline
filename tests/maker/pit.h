@@ -17,6 +17,7 @@
 #include "exchange/exchange_sink.h"
 #include "journal/records.h"
 #include "maker/hot_path.h"
+#include "maker/path_messages.h"
 #include "pricing/contracts.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
@@ -39,7 +40,8 @@ class Pit final : public ExchangeSink {
   void Advance(TimeNs duration);
   [[nodiscard]] TimeNs now() const { return now_; }
 
-  void GiveSurface();
+  // The volatility of the configuration.
+  void GiveSurface(TimeNs good_until = kNever);
   void Connect();
   // Loses the bytes that are still held.
   void Disconnect();
@@ -66,8 +68,15 @@ class Pit final : public ExchangeSink {
   void HoldFrom(std::optional<MessageType> type) { held_type_ = type; }
   void HoldRequests() { holds_requests_ = true; }
   void ReleaseRequests();
+  // The answers to all requests that wait arrive in one piece. After each of
+  // these requests, someone else enters an order.
+  bool joins_answers = false;
   // The market maker hears nothing more from the exchange.
   bool loses_responses = false;
+  // Whether FitPath has room, and what it has been told.
+  bool takes_own_orders = true;
+  std::vector<OwnOrders> own_orders;
+  int lost_own_orders = 0;
   // The next `count` requests of the type exceed the limit.
   void RejectNext(MessageType type, int count) {
     rejects_ = {.type = type, .count = count};
@@ -135,6 +144,12 @@ class Pit final : public ExchangeSink {
     explicit MakerSink(Pit& pit) : pit_(pit) {}
     void Send(std::span<const std::byte> message);
     void CloseConnection() { pit_.wants_to_close_ = true; }
+    bool SendOwnOrders(const OwnOrders& orders) {
+      if (!pit_.takes_own_orders) return false;
+      pit_.own_orders.push_back(orders);
+      return true;
+    }
+    void LoseOwnOrders() { ++pit_.lost_own_orders; }
     void Journal(const Record& record) { pit_.records_.push_back(record); }
 
    private:

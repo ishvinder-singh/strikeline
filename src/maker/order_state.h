@@ -86,6 +86,11 @@ class OrderState {
   [[nodiscard]] bool MayRest(InstrumentId option, Side side, Price price,
                              Qty open_qty) const;
   [[nodiscard]] std::size_t deletes_in_flight() const { return deletes_; }
+  // How many orders the last MassQuoteAck has put into the book. Their IDs
+  // follow each other.
+  [[nodiscard]] std::uint64_t new_order_count() const {
+    return new_order_count_;
+  }
   // The sides that the last MassQuoteAck has rejected.
   [[nodiscard]] std::span<const RejectedSide> rejected_sides() const {
     return rejected_;
@@ -163,6 +168,7 @@ class OrderState {
   FixedQueue<Request> requests_{kMaxRequests};
   std::size_t deletes_ = 0;  // among the requests
   std::vector<RejectedSide> rejected_;
+  std::uint64_t new_order_count_ = 0;
 
   std::vector<std::int64_t> positions_;
   bool is_logged_on_ = false;

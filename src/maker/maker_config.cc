@@ -31,6 +31,14 @@ void AddMakerKeys(Config& config, MakerConfig& maker) {
                    {"fixed", "true", "fitted"});
   config.AddRealList(kMaker, "fixed_vol", &maker.fixed_vol, 0.01, 3);
 
+  config.AddTime(kMaker, "fit_interval", &maker.fit_interval, kMillisecond,
+                 60 * kSecond);
+  config.AddTime(kMaker, "settle_time", &maker.settle_time, 1, kSecond);
+  config.AddTime(kMaker, "max_surface_age", &maker.max_surface_age, 1,
+                 1'000 * kSecond);
+  config.AddReal(kMaker, "max_option_spread", &maker.max_option_spread, 1,
+                 1'000'000);
+
   config.AddReal(kMaker, "half_spread", &maker.half_spread, 1, 10'000);
   config.AddInteger(kMaker, "quote_size", &maker.quote_size, 1, 1'000);
   config.AddReal(kMaker, "skew", &maker.skew, 0, 100);
@@ -71,11 +79,16 @@ void AddMakerKeys(Config& config, MakerConfig& maker) {
 std::string CheckMakerConfig(const MakerConfig& maker,
                              const ExchangeRules& rules,
                              const Contracts& contracts) {
-  if (maker.vol_source == "fitted")
-    return "vol_source: fitted is not available yet, use true or fixed";
   if (maker.vol_source == "fixed" &&
       maker.fixed_vol.size() != contracts.expiries().size()) {
     return "fixed_vol needs one value for each expiry";
+  }
+  // At each strike, one of the two options is out of the money.
+  const std::size_t strikes =
+      contracts.option_count() / (2 * contracts.expiries().size());
+  if (maker.vol_source == "fitted" && strikes < kFewestFitOptions) {
+    return "vol_source: fitted needs at least " +
+           std::to_string(kFewestFitOptions) + " strikes";
   }
   const std::uint32_t needed =
       KeepsAMessage(PolicyOf(maker)) ? MessagesForAll(rules, contracts) + 2 : 2;

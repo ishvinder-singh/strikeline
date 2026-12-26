@@ -44,6 +44,7 @@ constexpr std::array kRules = {
     Rule{FaultType::kPause, "F10", Lines::kNone, 0, 20 * kMillisecond, false},
     Rule{FaultType::kClientRestart, "F11", Lines::kNone, 0, 0, false},
     Rule{FaultType::kRestart, "F12", Lines::kNone, 0, 0, false},
+    Rule{FaultType::kNoFit, "F13", Lines::kNone, 0, 5 * kSecond, false},
     Rule{FaultType::kSnapshot, "snapshot", Lines::kNone, 0, 0, false}};
 
 const Rule& RuleOf(FaultType type) {
@@ -127,12 +128,12 @@ std::string Describe(const Fault& fault) {
 }
 
 std::vector<Fault> DrawFaults(std::string_view profile, std::uint64_t seed,
-                              TimeNs duration) {
+                              TimeNs duration, bool fits) {
   std::vector<Fault> faults;
   if (profile == "calm") return faults;
   std::vector<Rule> rules;
   std::ranges::copy_if(kRules, std::back_inserter(rules), [&](const Rule& r) {
-    return r.type != FaultType::kSnapshot &&
+    return r.type != FaultType::kSnapshot && r.type != FaultType::kNoFit &&
            (profile == "hostile" || r.is_lossy);
   });
 
@@ -165,6 +166,16 @@ std::vector<Fault> DrawFaults(std::string_view profile, std::uint64_t seed,
       fault.duration = draw_size(rule.max_duration);
     }
     faults.push_back(fault);
+  }
+  // Last, so that the other faults are the same for every market maker.
+  if (fits && profile == "hostile" && random.Index(2) == 1) {
+    const auto longest =
+        static_cast<double>(RuleOf(FaultType::kNoFit).max_duration);
+    const double start = random.Uniform() * static_cast<double>(duration) / 2;
+    faults.push_back(
+        {.start = static_cast<TimeNs>(start),
+         .type = FaultType::kNoFit,
+         .duration = 1 + static_cast<TimeNs>(random.Uniform() * longest)});
   }
   std::ranges::stable_sort(faults, {}, &Fault::start);
   return faults;

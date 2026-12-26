@@ -18,10 +18,10 @@ FILE = ROOT / "tests/data/golden_journals.json"
 
 RUNS = [
     "scenarios/w1.ini",
-    *(f"scenarios/base.ini --set world.duration=3s --set maker.policy={policy}"
+    *(f"scenarios/default.ini --set world.duration=3s --set maker.policy={policy}"
       for policy in ("batch", "worst_first", "delete_requote", "reserve_delete", "cost_based")),
     "scenarios/base.ini --set world.duration=3s --set world.surface_sd=0.02 --set world.surface_shape=bumped",
-    "scenarios/base.ini --set world.duration=3s --set sim.profile=hostile --draw --seeds 1-4",
+    "scenarios/default.ini --set world.duration=3s --set sim.profile=hostile --draw --seeds 1-4",
     "scenarios/stress.ini --set world.duration=2s --set sim.profile=hostile --draw --seeds 1-4",
 ]  # fmt: skip
 

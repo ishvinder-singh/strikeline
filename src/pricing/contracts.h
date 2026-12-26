@@ -40,6 +40,7 @@ class Contracts {
   }
   [[nodiscard]] std::span<const Expiry> expiries() const { return expiries_; }
   [[nodiscard]] Price lowest_strike(std::size_t expiry) const;
+  [[nodiscard]] Price highest_strike(std::size_t expiry) const;
 
  private:
   std::vector<Expiry> expiries_;

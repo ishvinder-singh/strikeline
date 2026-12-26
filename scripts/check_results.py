@@ -22,6 +22,7 @@ RUNS = {
     "default market": ["scenarios/base.ini", "--set", "world.duration=10s", "--set", "world.sniper_latency=10us"],
     "moving volatility": ["scenarios/base.ini", "--set", "world.duration=5s", "--set", "world.surface_sd=0.02",
                           "--set", "world.surface_shape=bumped", "--set", "world.move_rate=100"],
+    "fitted volatility": ["scenarios/default.ini", "--set", "world.duration=10s", "--set", "world.quoter_noise=0.02"],
     "faults": ["scenarios/stress.ini", "--set", "world.duration=8s", "--set", "sim.profile=hostile", "--draw",
                "--seeds", "3-3"],
 }  # fmt: skip

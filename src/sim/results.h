@@ -25,6 +25,16 @@ struct MakerResults {
   std::int64_t sniper_trades = 0;
   std::int64_t sniper_contracts = 0;
   double sniper_edge = 0;
+  // Sides of quotes that it has sent, and those of them that the exchange has
+  // rejected although it accepted the message
+  std::int64_t sent_sides = 0;
+  std::int64_t rejected_sides = 0;
+  // Its fits of the volatility of one expiry. The error of an accepted curve is
+  // its distance from the true volatility at a strike, in percentage points.
+  std::int64_t fits = 0;
+  std::int64_t rejected_fits = 0;
+  double mean_vol_error = 0;  // over all accepted curves and strikes
+  double largest_vol_error = 0;
   // Its own orders in the future, and how far their prices were from the
   // middle, in ticks times contracts
   std::int64_t hedge_contracts = 0;

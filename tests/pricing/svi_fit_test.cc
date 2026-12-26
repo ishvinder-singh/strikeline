@@ -24,6 +24,7 @@ namespace {
 
 constexpr double kFuture = 500'025;
 constexpr int kStrikes = 33;
+constexpr int kMiddle = 16;  // the strike at the money
 
 double Between(Random& random, double low, double high) {
   return low + (high - low) * random.Uniform();
@@ -54,7 +55,7 @@ Expiry RandomExpiry(Random& random) {
   }
 }
 
-double StrikeAt(int i) { return kFuture * Exp(0.0125 * (i - kStrikes / 2)); }
+double StrikeAt(int i) { return kFuture * Exp(0.0125 * (i - kMiddle)); }
 
 OptionType OutOfTheMoney(double strike) {
   return strike >= kFuture ? OptionType::kCall : OptionType::kPut;
@@ -95,6 +96,7 @@ double Percentile99(std::vector<double> values) {
 TEST(Svi, RecoversExactCurves) {
   Random random(1, 1, 1);
   std::vector<double> errors;
+  errors.reserve(2'000);
   for (int i = 0; i < 2'000; ++i)
     errors.push_back(LargestError(RandomExpiry(random)));
   const double error = Percentile99(errors);
@@ -122,8 +124,8 @@ TEST(Svi, ToleratesNoise) {
   constexpr double kHalfSpread = 120;
   constexpr double kTick = 10;
   struct Case {
-    double days;
-    double strike_step;
+    double days = 0;
+    double strike_step = 0;
     SviCurve curve;
   };
   constexpr std::array<Case, 3> kCases = {{
@@ -138,7 +140,7 @@ TEST(Svi, ToleratesNoise) {
     for (int seed = 0; seed < 1'000; ++seed) {
       std::vector<SviPoint> points;
       const auto strike_at = [&](int i) {
-        return 500'000 + expiry.strike_step * (i - kStrikes / 2);
+        return 500'000 + expiry.strike_step * (i - kMiddle);
       };
       const auto value_at = [&](int i, const SviCurve& curve, double scale) {
         const double strike = strike_at(i);
@@ -211,7 +213,7 @@ TEST(Svi, WeighsErrorsByTheirPrice) {
     constexpr double kError = 1e-6;
     const auto point =
         MakeSviPoint(type, kFuture, strike, kYears, value_at(kVariance));
-    ASSERT_TRUE(point);
+    if (!point) FAIL() << "no point";
     EXPECT_DOUBLE_EQ(point->k, Log(strike / kFuture));
     EXPECT_NEAR(point->variance, kVariance, 1e-10);
     const double price_error =

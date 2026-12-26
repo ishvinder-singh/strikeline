@@ -46,12 +46,12 @@ int Main(std::span<char* const> arguments) {
   // A new thread uses the same processor as the one that starts it.
   BindToProcessor(live.cpu_record);
   Recorder recorder({.journal = live.journal,
-                     .wire_log = {},
+                     .wire_logs = {},
                      .program = Program::kLiveWorld,
                      .seed = static_cast<std::uint64_t>(config.seed),
                      .commit = kCommit,
                      .config = text},
-                    journal, nullptr);
+                    {&journal});
   BindToProcessor(live.cpu_world);
   const Clock clock;
   LiveWorld world(config, std::move(input.scenario.script), live,

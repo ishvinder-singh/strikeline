@@ -1,6 +1,7 @@
 #ifndef STRIKELINE_MAKER_QUOTER_H_
 #define STRIKELINE_MAKER_QUOTER_H_
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,6 +15,7 @@
 #include "maker/order_state.h"
 #include "maker/risk.h"
 #include "pricing/black76.h"
+#include "pricing/contracts.h"
 #include "protocol/order_messages.h"
 
 namespace strikeline {
@@ -37,7 +39,7 @@ struct QuotePlan {
 class Quoter {
  public:
   Quoter(const MakerConfig& config, std::size_t max_entries,
-         std::size_t option_count);
+         const Contracts& contracts);
 
   struct Situation {
     TimeNs now = 0;
@@ -47,17 +49,19 @@ class Quoter {
     const OrderState& orders;
     const MessageBudget& budget;
     double edge_rate = 0;  // price units per second
+    // Expiries whose volatility is too old. Their quotes are wider.
+    std::array<bool, kMaxExpiries> is_old = {};
   };
   // The caller must send what the plan says. Valid until the next call.
   QuotePlan Plan(const Situation& situation);
   // Wider quotes, for a market that the market maker does not see. Never
   // deletes all.
-  QuotePlan PlanWide(const Situation& situation);
+  QuotePlan PlanWide(Situation situation);
 
-  // Whether there should be a quote.
-  [[nodiscard]] bool Wants(const Situation& situation, InstrumentId option,
-                           Side side) const {
-    return Target(situation, option, side, half_spread_).qty > 0;
+  // The quote that there should be, with a quantity of 0 if none.
+  [[nodiscard]] OrderState::Quote Wanted(const Situation& situation,
+                                         InstrumentId option, Side side) const {
+    return Target(situation, option, side, HalfSpread(situation, option));
   }
 
   // The exchange has rejected this side. The same price has to wait.
@@ -99,6 +103,11 @@ class Quoter {
     bool counts = false;
   };
 
+  [[nodiscard]] double HalfSpread(const Situation& situation,
+                                  InstrumentId option) const {
+    const bool is_old = situation.is_old[contracts_.option(option).expiry];
+    return is_old ? half_spread_ * widen_factor_ : half_spread_;
+  }
   [[nodiscard]] OrderState::Quote Target(const Situation& situation,
                                          InstrumentId option, Side side,
                                          double half_spread) const;
@@ -107,7 +116,7 @@ class Quoter {
                                            InstrumentId option, Side side,
                                            OrderState::Quote target,
                                            double edge);
-  void FindChanges(const Situation& situation, double half_spread);
+  void FindChanges(const Situation& situation);
   void SortByImportance();
   // Puts the changes that may leave now into the plan, while more than
   // `reserve` messages are available.
@@ -117,6 +126,7 @@ class Quoter {
   [[nodiscard]] bool DeletingIsCheaper(const Situation& situation) const;
   void ForgetRejection(const QuoteEntry& entry);
 
+  Contracts contracts_;
   Policy policy_;
   double half_spread_;
   double widen_factor_;
