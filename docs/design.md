@@ -36,8 +36,8 @@ Each part is a class without a clock, sockets, files or threads. It gets events 
 
 All events end in one function, `HotPath::Continue`. An event only changes the state. `Continue` then does what the state
 allows, always in this order: tell the fit path about own orders, price the options, repeat a rejected deletion, set
-the protection and reactivate quotes, act on a gap in the feed, hedge, run the policy. The reasons not to quote, such as a gap, a missing curve or a lost connection, can
-therefore come and go in any order, and no combination needs code of its own.
+the protection and reactivate quotes, act on a gap in the feed, hedge, run the policy. The reasons not to quote, such as a
+gap, a missing curve or a lost connection, can therefore come and go in any order, and no combination needs code of its own.
 
 After its start it allocates no memory, and it has no lock. Live, one thread runs it and polls the sockets without ever
 waiting. Rings for one writer and one reader connect it to the fit path and to the thread that writes files. If the ring of
@@ -61,6 +61,17 @@ closer together than they were sent.
 A move of the future makes many quotes wrong, and one message can replace 20 options. The policies of
 [results.md](results.md) decide what to send if the messages do not suffice. `reserve_delete` and `cost_based` never use the
 last message for quotes, so they can always delete all of them. Hedges leave that message too, with every policy.
+
+### What makes it fast
+
+- The changes of quotes are sorted by what the old quotes lose. The message for the worst ones leaves at once. The others
+  that replace quotes which lose money follow with one system call, and only then those that improve a quote.
+- The call and the put at one strike share most of their calculation, and all strikes of an expiry are priced in loops over
+  arrays, which the compiler turns into vector instructions. A test checks that every price has the same bits as when it is
+  calculated alone.
+- Each change is sorted by one 64-bit number that holds its reason, its size and its place.
+
+[results.md](results.md#how-fast-does-the-live-market-maker-react) shows what each step gained, and which ones did not help.
 
 ### Gaps in the feed
 
