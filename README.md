@@ -33,74 +33,42 @@ number of messages, and how fast a C++ system can do it.
   orders still go through the kernel.
 - The viewer. It replays a run at any speed, follows a live one, and runs the simulator itself, also in a browser.
 
+[docs/design.md](docs/design.md) explains how the parts work together, and why.
+
+**Still missing:** the measured latency, and what each optimisation gains.
+
 ## Results
 
-All results are from the simulator, with 20 seeds of 60 s for each point. Captured edge is how much better than the
-options' true value the market maker trades, before the costs of hedging, in price units per second. A sniper is a
-trader with fast data that hits quotes with an old price. I wrote down what I expected before the first run.
+All results are from the simulator, with 20 seeds of 60 s for each point, and all price moves are random numbers. How fast the
+live programs react is not measured yet. Captured edge is how much better than the options' true value the market maker
+trades, before the costs of hedging, in price units per second. A sniper is a trader with fast data that hits quotes with an
+old price. [docs/results.md](docs/results.md) compares what I expected with what came out.
 
 ### How should a market maker spend too few messages?
 
 ![Captured edge of five policies in 48 markets](results/xp1.png)
 
-After a move of the future, all quotes must change, and the exchange limits the messages per second. Five policies:
-
-- `batch` replaces the quotes in a fixed order, and `worst_first` begins with those that lose the most.
-- `delete_requote` deletes all quotes as soon as one loses money, and then quotes again.
-- `reserve_delete` works like `worst_first`, but keeps one message back. If the others do not suffice for all losing
-  quotes, it deletes everything.
-- `cost_based` does the same, but only if deleting costs less than the loss that it expects.
-
-What came out:
-
-- As expected, no policy wins everywhere. With 15 or 25 messages per second, it depends on how much the sniper may
-  send. With 500 messages per second for the sniper, `reserve_delete` beats `worst_first` in all 12 markets, by 12,435
-  to 28,586. With 20, it loses to it in all 12, by 609 to 1,484.
-- If the sniper is faster than the market maker, may send 500 messages and nothing delays its orders, more messages
-  for the market maker make things worse. `reserve_delete` loses 16,287 with 15 messages per second and 52,206 with
-  200, because it quotes more of the time.
-- Some exchanges hold back orders that would trade at once, so that a market maker can change its quotes first. I
-  expected that to help little if the market maker has too few messages. For `worst_first` with 15 messages, 100 µs of
-  delay only reduce the loss to the sniper from 36,825 to 28,576. But for `reserve_delete` they reduce it from 18,219
-  to 0, because the message that it has kept back now arrives in time.
-
-[results/xp1.md](results/xp1.md) has all numbers.
+- It depends on the opponent. Against a sniper with many messages, it is best to keep one message back, and to delete all
+  quotes when the others do not suffice (`reserve_delete`). Against one with few messages, replacing the worst quotes first
+  is better (`worst_first`).
+- If the sniper is faster, more messages can make things worse: `reserve_delete` then loses more with 200 messages per
+  second than with 15.
+- If the exchange holds back the sniper's orders for 100 µs, `reserve_delete` with 15 messages loses nothing to it any
+  more, and `worst_first` still loses 28,576 instead of 36,825.
 
 ### What should it do while it cannot see the market?
 
 ![Cost of a gap in the data by its length](results/xp2.png)
 
-Once per second, the packet of one move is lost on both lines, and a snapshot closes the gap later. Meanwhile the
-market maker keeps its quotes, widens them or deletes them.
-
-- I expected that keeping them is best in short gaps. The runs do not show that: up to 2 ms, they do not tell keeping
-  and deleting apart. From 10 ms on, deleting costs less, with 10 and with 100 moves per second.
-- Most of the damage is done before the market maker can act. With 10 moves per second and unchanged quotes, a gap of
-  0.05 ms costs 9,423 price units and one of 50 ms 13,617.
-- Widening at once is worse than doing nothing in gaps of up to 20 ms with 10 moves per second, and in gaps of 50 ms
-  with 100.
-
-[results/xp2.md](results/xp2.md) has all numbers.
+From 10 ms on, deleting all quotes costs less than keeping them. In gaps of up to 2 ms, the runs do not tell the two apart.
+I had expected that keeping them is better there.
 
 ### What does it cost to find the volatility yourself?
 
 ![Captured edge with the true, the fitted and a fixed volatility](results/xp5.png)
 
-I compared three market makers. "True" is told the volatility of the world. "Fitted" finds it in the others' prices.
-"Fixed" uses one volatility for all strikes of an expiry and never changes it.
-
-- I expected the fit to cost little if the world's volatility is an SVI curve. That was wrong. Without noise in the
-  others' quotes, "fitted" captures 3,459 price units per second, and "true" 5,257. If the volatility stands still,
-  the difference is 543 instead of 1,798. A fit every 20 ms instead of every 100 ms only reduces it to 1,577.
-- As expected, the fit costs more if the volatility has a bump that no SVI curve can follow: 4,841 without noise. With
-  2% noise, the bump makes no clear difference.
-- If the others' volatilities are off by 1% of their value or more, "fitted" loses money, although its curves are
-  wrong by only 0.05 to 0.10 percentage points on average. With the bump, it already does so at 0.25%. "True" still
-  earns.
-- "Fixed" loses money in every case.
-
-[results/xp5.md](results/xp5.md) has all numbers. `cd analysis && uv run xp1.py` repeats the first experiment, and
-`xp2.py` and `xp5.py` the others.
+A third of the captured edge, even if the fitted curve has the right shape and nobody quotes wrong prices. I had
+expected little. Once the volatilities in the others' quotes are off by 1% of their value, the market maker loses money.
 
 ## Build and test
 
@@ -242,3 +210,10 @@ With the same tools as continuous integration:
 docker build -t strikeline-dev .
 docker run --rm -v "$PWD:/source:ro" strikeline-dev scripts/ci.sh g++-14 release
 ```
+
+## A similar project
+
+[shockbook](https://github.com/vtalla-hq/shockbook) also simulates a market maker and snipers in C++20, but asks about the
+exchange: which of continuous matching, a speed bump and batch auctions protects the market maker best. It has one asset,
+constant latencies and no limit on messages. This project asks what the market maker should do: with hundreds of options,
+too few messages, lossy data and a volatility that it has to find itself. It also runs live, over a network.
