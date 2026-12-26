@@ -1,0 +1,32 @@
+# commit 05b97a6
+version,percentile,seed,sim_us,live_us
+before the optimisations,50,1,85.726,83.068
+before the optimisations,50,2,85.685,85.557
+before the optimisations,50,3,85.724,83.675
+before the optimisations,50,4,85.713,90.409
+before the optimisations,50,5,85.646,84.949
+before the optimisations,99,1,91.741,107.694
+before the optimisations,99,2,91.879,118.962
+before the optimisations,99,3,91.832,107.829
+before the optimisations,99,4,91.775,107.476
+before the optimisations,99,5,91.872,112.345
+before the optimisations,100,1,97.825,867.178
+before the optimisations,100,2,99.374,1082.24
+before the optimisations,100,3,96.213,871.82
+before the optimisations,100,4,95.296,1086.069
+before the optimisations,100,5,97.875,1081.274
+now,50,1,28.325,27.847
+now,50,2,28.292,28.529
+now,50,3,28.325,28.372
+now,50,4,28.32,29.459
+now,50,5,28.28,29.448
+now,99,1,33.106,43.323
+now,99,2,33.066,36.566
+now,99,3,33.06,37.369
+now,99,4,32.97,42.751
+now,99,5,33.203,38.671
+now,100,1,37.941,423.932
+now,100,2,37.62,617.237
+now,100,3,38.745,233.768
+now,100,4,41.054,435.389
+now,100,5,38.948,432.843

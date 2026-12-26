@@ -36,7 +36,8 @@ KEPT = ["ordinary_trades", "ordinary_edge", "sniper_trades", "sniper_edge", "dur
         "hedge_contracts", "hedge_ticks"]  # fmt: skip
 
 
-def run_cell(cell, seeds, duration):
+def run_cell(cell, seeds, duration, more=None):
+    """`more` are other settings of the simulator."""
     limit, sniper_limit, latency, deferral, policy = cell
     settings = {
         "exchange.throttle_limit": limit,
@@ -45,7 +46,7 @@ def run_cell(cell, seeds, duration):
         "exchange.deferral": deferral,
         "maker.policy": policy,
         "world.duration": duration,
-    }
+    } | (more or {})
     names = {"limit": limit, "sniper_limit": sniper_limit, "latency": latency, "deferral": deferral, "policy": policy}
     return [names | {"seed": run["seed"]} | {key: run[key] for key in KEPT} for run in simulate(settings, (1, seeds))]
 
@@ -78,9 +79,7 @@ def report(cells):
         # The best one's lead over itself is 0.
         name = ", ".join(policy for policy in POLICIES if leads[policy][0] <= 0)
         columns = " | ".join(str(part) for part in market)
-        lines.append(
-            f"| {columns} | " + " | ".join(f"{mean:,.0f}" for mean in means[row]) + f" | {name} |"
-        )
+        lines.append(f"| {columns} | " + " | ".join(f"{mean:,.0f}" for mean in means[row]) + f" | {name} |")
         for policy in POLICIES:
             earned, lost, hedging, live, stale = describe(cells[(*market, policy)])
             details.append(
