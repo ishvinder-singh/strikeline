@@ -30,6 +30,7 @@ number of messages, and how fast a C++ system can do it.
   TCP, with the same code as in the simulator. A third program checks afterwards what they have recorded.
 - AF_XDP, which bypasses the kernel network stack for receiving the future's market data. The options' market data and the
   orders still go through the kernel.
+- The viewer. It replays a run at any speed, follows a live one, and runs the simulator itself, also in a browser.
 
 ## Results
 
@@ -146,6 +147,38 @@ needed. As a trial, I made the feed handler treat a later packet as the next one
 one of them shrank from nine faults to a single packet lost on one of the two lines.
 
 `--set sim.journal=FILE` writes a record of each run's events to a file. `python3 analysis/journal.py FILE` prints it.
+
+## Watch a run
+
+```
+build/release/apps/sl_view run.slj
+build/release/apps/sl_view world.slj maker.slj
+```
+
+The first command replays the journal of a simulation, the second one shows the two journals of a live run, also while they
+grow. Without a file, `sl_view` simulates what you set up in its window. It shows
+
+- each quote as fresh, stale, being replaced or just hit;
+- the volatility from the market's prices, the fitted curves and the hidden ones;
+- the messages available, the state of the feeds, and the results so far.
+
+You can click on a time, jump to the next move of the future, lost packet, hit or deletion, and slow time down 10,000
+times. Then you see the market maker and the sniper race for the old quotes, which takes less than 0.1 ms.
+
+The two programs of a live run have different clocks. The viewer compares them by the packets that both have recorded, so
+it shows the market maker too early by the time of the fastest packet.
+
+On macOS, Apple Clang builds the viewer. On Linux, it needs `-DSL_VIEWER=ON` and the packages for OpenGL and X11 in the
+[Dockerfile](Dockerfile); there I have built it, but not opened its window. With Emscripten 7.0.5, it becomes a page that
+holds the simulator and sends nothing to a server:
+
+```
+emcmake cmake -S . -B build/browser -DCMAKE_BUILD_TYPE=Release && cmake --build build/browser --target sl_view_app
+python3 -m http.server --bind 127.0.0.1 --directory build/browser/page
+```
+
+In Chrome on an Apple M4, it simulates 10 s in about 0.2 s and draws 60 frames per second. Its journals have the same hash
+as those of the native program.
 
 ## Run it live
 

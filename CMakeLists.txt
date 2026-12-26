@@ -10,6 +10,14 @@ include(CompilerFlags)
 # For programs that run in Node.js and read files through it.
 set(SL_NODE_OPTIONS -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
 
+if((APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang") OR EMSCRIPTEN)
+  set(sl_viewer_default ON)
+endif()
+option(SL_VIEWER "Build the viewer" ${sl_viewer_default})
+if(SL_VIEWER)
+  include(Graphics)
+endif()
+
 add_subdirectory(src)
 add_subdirectory(tests/reference)
 add_subdirectory(apps)

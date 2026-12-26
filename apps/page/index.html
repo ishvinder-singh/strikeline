@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Strikeline</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #191919; color: #efefef; font: 15px system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 8px 14px; }
+  a { color: #6aabf1; }
+  main { flex: 1; min-height: 0; position: relative; }
+  canvas { position: absolute; top: 0; left: 0; outline: none; }
+  #state { padding: 14px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Strikeline</strong>: an options market maker with a limited number of messages, and the exchange it trades on,
+  both simulated in this page. <a href="https://github.com/ishvinder-singh/strikeline">Source code</a>,
+  <a href="licenses.txt">licences</a>
+</header>
+<main>
+  <div id="state">Loading ...</div>
+  <canvas id="canvas" tabindex="-1"></canvas>
+</main>
+<script>
+  const state = document.getElementById("state");
+  const canvas = document.getElementById("canvas");
+  canvas.addEventListener("contextmenu", event => event.preventDefault());
+  const fail = what => { state.textContent = "This page needs a browser with WebAssembly and WebGL 2.\n" + what; };
+  var Module = {
+    canvas,
+    onRuntimeInitialized: () => { state.textContent = ""; },
+    printErr: text => { console.error(text); fail(text); },
+    onAbort: fail,
+  };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

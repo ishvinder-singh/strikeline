@@ -14,6 +14,12 @@ target_compile_options(sl_flags INTERFACE
   -ffp-contract=off
   -fno-omit-frame-pointer -g)
 
+if(EMSCRIPTEN)
+  # Without this, an exception ends the program there. The libraries that are downloaded need it too.
+  add_compile_options(-fwasm-exceptions)
+  add_link_options(-fwasm-exceptions)
+endif()
+
 if(SL_SANITIZE STREQUAL "address")
   set(sl_sanitizer -fsanitize=address,undefined -fno-sanitize-recover=all)
   # AddressSanitizer accepts a read past the end of a span or string_view if the program owns that memory.

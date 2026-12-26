@@ -27,7 +27,10 @@ fi
 seeds=100
 if [ "$preset" = asan ]; then seeds=30; fi
 
-cmake -S "$source" -B "$build" --preset "$preset" -DCMAKE_CXX_COMPILER="$compiler" -DSL_DST_SEEDS="$seeds" > "$build.log" || { cat "$build.log"; exit 1; }
+options=(-DCMAKE_CXX_COMPILER="$compiler" -DSL_DST_SEEDS="$seeds")
+# On macOS, the compiler decides. The image for Linux has the headers that the viewer needs.
+if [[ $(uname -s) == Linux && $preset =~ ^(release|asan)$ ]]; then options+=(-DSL_VIEWER=ON); fi
+cmake -S "$source" -B "$build" --preset "$preset" "${options[@]}" > "$build.log" || { cat "$build.log"; exit 1; }
 cmake --build "$build"
 if [ "$preset" = fuzz ]; then
   names=()

@@ -19,6 +19,7 @@ RULES = {
     "maker": ({"base", "protocol", "book", "feed", "pricing", "journal"}, 2500),
     "live": ({"base", "protocol", "book", "exchange", "feed", "pricing", "journal", "maker", "world"}, 2000),
     "bypass": ({"base", "protocol", "journal", "live", "bpf"}, 400),
+    "view": ({"base", "protocol", "feed", "pricing", "journal", "maker", "world", "sim"}, 1000),
     "sim": ({"base", "protocol", "book", "exchange", "feed", "pricing", "journal", "maker", "world"}, 2000),
 }
 

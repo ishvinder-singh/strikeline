@@ -22,6 +22,29 @@ add_executable(sl_verify_app sl_verify.cc)
 set_target_properties(sl_verify_app PROPERTIES OUTPUT_NAME sl_verify)
 target_link_libraries(sl_verify_app PRIVATE sl_scenario)
 
+add_library(sl_journal_files STATIC journal_files.cc)
+target_link_libraries(sl_journal_files PUBLIC sl_scenario sl_view)
+if(SL_VIEWER)
+  add_executable(sl_view_app sl_view.cc)
+  set_target_properties(sl_view_app PROPERTIES OUTPUT_NAME sl_view)
+  target_link_libraries(sl_view_app PRIVATE sl_journal_files sl_panels sl_window)
+  if(EMSCRIPTEN)
+    # The page: index.html with what it loads.
+    set(page ${CMAKE_BINARY_DIR}/page)
+    file(MAKE_DIRECTORY ${page})
+    set_target_properties(sl_view_app PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${page} OUTPUT_NAME index SUFFIX .html
+      LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/page/index.html;${PROJECT_SOURCE_DIR}/scenarios/default.ini")
+    target_link_options(sl_view_app PRIVATE -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB -sENVIRONMENT=web
+      --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/page/index.html
+      --embed-file ${PROJECT_SOURCE_DIR}/scenarios/default.ini@scenarios/default.ini)
+    file(WRITE ${page}/licenses.txt "Built with Emscripten, whose licence is at https://emscripten.org.\n")
+    foreach(license ${imgui_SOURCE_DIR}/LICENSE.txt ${implot_SOURCE_DIR}/LICENSE)
+      file(READ ${license} text)
+      file(APPEND ${page}/licenses.txt "\n${text}")
+    endforeach()
+  endif()
+endif()
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   foreach(name sl_world sl_maker)
     add_executable(${name}_app ${name}.cc live_program.cc)

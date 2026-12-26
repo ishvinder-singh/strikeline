@@ -60,6 +60,14 @@ sl_test(sim_test LINKS sl_test_tools sl_scenario SOURCES
   sim/worked_example_test.cc)
 target_compile_definitions(sim_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
+sl_test(view_test LINKS sl_journal_files SOURCES
+  view/journal_files_test.cc view/playback_test.cc view/view_state_test.cc)
+if(SL_VIEWER)
+  target_sources(view_test PRIVATE view/panels_test.cc)
+  target_link_libraries(view_test PRIVATE sl_panels)
+endif()
+target_compile_definitions(view_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
 # The browser has no threads.
 if(NOT EMSCRIPTEN)
   sl_test(live_test LINKS sl_live sl_scenario SOURCES live/clock_test.cc live/file_test.cc live/path_links_test.cc live/reaction_timer_test.cc
