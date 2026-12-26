@@ -40,13 +40,18 @@ other quotes are stale too (orange), and a message that replaces those of eight 
 
 [docs/design.md](docs/design.md) explains how the parts work together, and why.
 
-**Still missing:** the measured latency, what each optimisation gains, and the experiments with the measured times.
+**Still missing:** the experiments with the measured latency, and a measurement of AF_XDP.
 
 ## Results
 
-All results are from the simulator, with 20 seeds of 60 s for each point. The price moves are random numbers and amount to a
-volatility of 95% per year, so this is a turbulent market. How long the market maker needs to react is an assumption:
-measurements of the live programs have begun, and are not part of these results yet.
+The live market maker reacts within 19.4 µs (median, p99 25.9 µs) on a laptop, with order entry over kernel TCP. That is the
+time from the packet with a new price until the last message has left that replaces a quote which loses money, with 198
+options. Before the optimisations it needed 48.1 µs. [What each step
+gained](docs/results.md#how-fast-does-the-live-market-maker-react)
+
+All other results are from the simulator, with 20 seeds of 60 s for each point. The price moves are random numbers and amount to a
+volatility of 95% per year, so this is a turbulent market. How long the market maker needs to react is an assumption
+here, shorter than what I measured.
 
 Captured edge is how much better than the options' true value the market maker trades, before the costs of hedging, in price
 units per second. A sniper is a trader with fast data that hits quotes with an old price. [docs/results.md](docs/results.md)

@@ -1,8 +1,9 @@
 # Results
 
-All results so far come from the simulator. The first measurements of the live programs are not part of them yet, so the
-simulator's costs are assumptions: the market maker needs 1 µs for an event, 5 µs to price all options and 1 µs for each message. The price
-moves are random numbers, except in [one experiment](#does-it-matter-with-real-prices).
+The experiments ran in the simulator, and its costs are assumptions: the market maker needs 1 µs for an event, 5 µs to price
+all options and 1 µs for each message. [The live programs](#how-fast-does-the-live-market-maker-react) need longer, and the
+experiments have not been repeated with their times yet. The price moves are random numbers, except in [one
+experiment](#does-it-matter-with-real-prices).
 
 **The random market is turbulent.** Its moves amount to a volatility of 95% per year (252 days of 6.5 hours), also because 3% of
 them are four times as large as usual. The recorded moves in that experiment have 11 and 46%. The options count time around the
@@ -164,6 +165,55 @@ strikes of an expiry and never changes it.
 
 [All numbers](../results/xp5.md)
 
+## How fast does the live market maker react?
+
+It needs 19.4 µs (median) from the moment it has the packet with the new price until it has sent the last message that
+replaces a quote that loses money, with order entry over kernel TCP. Before the optimisations it needed 48.1 µs.
+
+| µs, order entry over kernel TCP | p50 | p90 | p99 | p99.9 | Maximum | p50 of each run |
+|---|---:|---:|---:|---:|---:|---|
+| Prices calculated, before | 18.1 | 18.3 | 18.9 | 37.3 | 125.8 | 18.0 to 18.1 |
+| Prices calculated, now | 2.4 | 4.4 | 4.6 | 5.2 | 21.8 | 2.3 to 2.5 |
+| First message sent, before | 33.4 | 36.1 | 39.5 | 68.1 | 243.2 | 33.1 to 33.7 |
+| First message sent, now | 14.0 | 15.9 | 18.7 | 25.4 | 120.5 | 13.1 to 14.4 |
+| **Reaction**: last message sent that replaces a losing quote, before | 48.1 | 53.0 | 59.0 | 94.6 | 328.2 | 47.2 to 49.1 |
+| **Reaction**: last message sent that replaces a losing quote, now | 19.4 | 22.1 | 25.9 | 34.4 | 175.7 | 18.5 to 20.1 |
+| Round trip, before | 84.4 | 98.0 | 112.6 | 221.8 | 1,085.6 | 82.6 to 89.9 |
+| Round trip, now | 28.2 | 31.1 | 39.0 | 209.5 | 616.7 | 27.4 to 29.0 |
+
+- **How:** both programs run on a laptop with an Intel Core Ultra 5 125U under Linux 7.0.0 and talk over its loopback
+  interface, so there is no network card in these numbers. The hot path has a processor of its own, but the system is free
+  to use it for other things too. The frequency governor is `performance`. The future moves 500 times per second, by at
+  least two ticks each time, and every move makes quotes lose money. There are 198 options. Five runs of 42 s contain
+  653,245 messages that replace losing quotes. No run and no value is left out.
+- **Reaction** ends when the call of `send` returns. It does not include how long the packet waited in the kernel.
+- **Round trip** begins before the exchange sends the packet and ends when it has read the last of those messages, so it
+  includes both kernels. Part of its improvement comes from the exchange: it now reads several messages at once, and the 8
+  to 12 µs that it needs to handle each one no longer count.
+- Moves without a reaction: 0 before, 0 now.
+
+What each step changed, as the median reaction in µs. Each line compares two versions that took turns on the laptop, for 3
+to 5 runs of 10 s each.
+
+| Step | Before | After | |
+|---|---:|---:|---|
+| Price the call and the put at one strike together | 47.3 | 38.4 | Kept |
+| Sort small keys instead of the changes of quotes | 37.7 | 39.6 | Removed |
+| Send all messages of an event with one system call | 37.3 | 29.4 | Replaced by the next step, because the first message left 6.3 µs later |
+| Send the first message at once and the others together | 37.3 | 32.2 | Kept |
+| Price all strikes of an expiry in loops over arrays | 31.4 | 28.3 | Kept |
+| Allow vector instructions in these loops (`x86-64-v3`) | 28.3 | 26.0 | Kept |
+| Do not let quotes that lose money wait for the others | 25.7 | 23.1 | Kept |
+| Sort the changes by one number each | 23.1 | 20.8 | Kept |
+| Link-time optimisation | 20.7 | 19.3 | Kept |
+| Profile-guided optimisation, without the step above | 20.7 | 20.1 | Removed: runs differ by more |
+| Huge pages for the market maker's memory | 19.0 | 19.1 | Removed: no gain |
+| Prepared templates for messages | | | Not tried: the first message is built in 0.3 to 0.4 µs |
+| Price only what changed | | | Not possible: a move of the future changes every option |
+| Approximate prices with delta and gamma | | | Not tried: pricing takes 2.3 µs, and every result of the experiments would change |
+| `SO_BUSY_POLL` | | | No use on the loopback interface: there is no network card whose queue could be polled |
+| Keep other programs off the processor (core isolation) | | | Not tried yet: it needs a restart with other settings |
+
 ## Repeat the experiments
 
 ```
@@ -173,3 +223,11 @@ cd analysis && uv run xp1.py
 `xp1_side.py`, `xp2.py` and `xp5.py` work the same way. `xp1_recorded.py` needs a directory of moves; the text at the top of
 `moves_from_itch.py` says how to make one. The first line of each CSV file in `results/` names the commit that
 made it. I ran them on an Apple M4.
+
+The latency needs Linux on x86-64 and four free processors. The commit, the compiler and the settings are in the result files,
+[before](../results/latency_before.json) and [now](../results/latency.json):
+
+```
+cmake --preset latency && cmake --build --preset latency
+python3 analysis/latency.py build/latency --cpus 2,4,5,0 --output latency.json
+```
