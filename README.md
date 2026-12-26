@@ -40,7 +40,7 @@ other quotes are stale too (orange), and a message that replaces those of eight 
 
 [docs/design.md](docs/design.md) explains how the parts work together, and why.
 
-**Still missing:** the experiments with the measured latency, and a measurement of AF_XDP.
+**Still missing:** a measurement of AF_XDP.
 
 ## Results
 
@@ -51,7 +51,7 @@ gained](docs/results.md#how-fast-does-the-live-market-maker-react)
 
 All other results are from the simulator, with 20 seeds of 60 s for each point. The price moves are random numbers and amount to a
 volatility of 95% per year, so this is a turbulent market. How long the market maker needs to react is an assumption
-here, shorter than what I measured.
+here, shorter than what I measured, except where the text says otherwise.
 
 Captured edge is how much better than the options' true value the market maker trades, before the costs of hedging, in price
 units per second. A sniper is a trader with fast data that hits quotes with an old price. [docs/results.md](docs/results.md)
@@ -70,6 +70,9 @@ compares what I expected with what came out.
   volatility of 11%, both captured the same to within 1%.
 - If the sniper is faster, more messages can make things worse: `reserve_delete` then loses more with 200 messages per
   second than with 15.
+- With the times that I measured for the live programs, a sniper that needs 40 µs is faster than all but the market maker's first
+  messages. If both may send many, `worst_first` then captures 376 instead of 6,508. `delete_requote`, which deletes all quotes with one
+  message, still captures 6,418.
 - If the exchange holds back the sniper's orders for 100 µs, `reserve_delete` with 15 messages loses nothing to it any
   more, and `worst_first` still loses 28,576 instead of 36,825.
 

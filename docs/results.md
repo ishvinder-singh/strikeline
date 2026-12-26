@@ -1,9 +1,9 @@
 # Results
 
 The experiments ran in the simulator, and its costs are assumptions: the market maker needs 1 µs for an event, 5 µs to price
-all options and 1 µs for each message. [The live programs](#how-fast-does-the-live-market-maker-react) need longer, and the
-experiments have not been repeated with their times yet. The price moves are random numbers, except in [one
-experiment](#does-it-matter-with-real-prices).
+all options and 1 µs for each message. [The live programs](#how-fast-does-the-live-market-maker-react) need longer, and I
+repeated experiment 1 [with their times](#does-it-matter-how-fast-the-market-maker-really-is), but not the other
+experiments. The price moves are random numbers, except in [one experiment](#does-it-matter-with-real-prices).
 
 **The random market is turbulent.** Its moves amount to a volatility of 95% per year (252 days of 6.5 hours), also because 3% of
 them are four times as large as usual. The recorded moves in that experiment have 11 and 46%. The options count time around the
@@ -30,6 +30,11 @@ script now says "many" and "few". If "fast" means a short reaction time, the exp
 | Those moves come in groups, so with 50 messages per second `reserve_delete` wins against a sniper with many | Wrong: equal there too |
 | With the moves of a turbulent day and 15 or 25 messages per second, the same policy wins as with random ones, but by less | Yes in 18 of 24 markets. In the other six, with 25 messages against a sniper with few, the difference is at most 21 and may be chance |
 | With 50 or 200 messages per second, the two are equal on that day to within 1% | Wrong in one market of 24, where `reserve_delete` leads by 809 |
+| With the times of the live market maker, no policy changes by more than 5% against a sniper that needs 20 µs, nor by more than 2% with a deferral | Yes |
+| With them, against a sniper that needs 40 µs and has 500 messages, `worst_first` loses up to 10% if it has 200 | Wrong: it loses 94% |
+| With them, one of the best policies is still the best in at least 44 of 48 markets | Yes, in all 48 |
+| If the simulator is told the measured times, its median time to safe is within 10% of the live one, and its longest is less than half | Yes: 1%, and 9% of the live one |
+| Its p99 is at least 20% too low | Wrong: 14 to 15% |
 | With 15 or 25 messages per second, it pays to keep some for the next move. With 200 it matters little | Yes. With 200, the difference is at most 3% |
 | If `cost_based` expects a smaller loss, it does better against a sniper with few messages and worse against one with many | Yes, with 15 or 25 messages per second |
 | In short gaps of the feed it is best to wait, in long ones to delete all quotes | Only the second half shows |
@@ -130,6 +135,30 @@ between 5,161 and 6,727 on that day.
 `analysis/moves_from_itch.py` makes the moves from a file of Nasdaq. The data belongs to Nasdaq and is not in this repository. All
 numbers: [the calm day](../results/xp1_recorded.md), [the turbulent day](../results/xp1_recorded_turbulent.md)
 
+### Does it matter how fast the market maker really is?
+
+Yes, if the sniper is only a little faster or slower. The simulator assumes that 6 µs pass before the first message is
+written. The live market maker needs 12.9 µs for that, and about as long as assumed for each message (1.0 µs). With these
+times, experiment 1 ran again.
+
+- Against a sniper that needs 40 µs, the first message still arrives in time, after about 34 µs, but the later ones come too
+  late. Without a deferral and with 500 messages for the sniper, the captured edge changes like this:
+
+| Messages per second | `worst_first` | `delete_requote` | `reserve_delete` | `cost_based` |
+|---:|---:|---:|---:|---:|
+| 15 | -25,711 → -26,310 | -27,457 → -27,603 | 2,875 → 2,126 | 2,359 → 1,339 |
+| 25 | -9,916 → -17,503 | -30,996 → -31,215 | 5,047 → 793 | 4,939 → 834 |
+| 50 | 6,116 → -2,889 | -16,552 → -16,447 | 6,120 → -1,698 | 6,122 → -1,393 |
+| 200 | 6,508 → 376 | 6,562 → 6,418 | 6,508 → 376 | 6,508 → 376 |
+
+- With 200 messages, `delete_requote` is now by far the best policy there. Its first message deletes all quotes, while the
+  other policies need several messages to replace those that lose money.
+- Against a sniper that needs 20 µs, nothing changes by more than 4%: even the first message came too late before.
+- If the exchange holds back the sniper's orders for 100 µs or 1 ms, nothing changes by more than 1.3%.
+- In all 48 markets, one of the policies that were the best before still is.
+
+[All numbers](../results/xp1_measured.md)
+
 ## What should it do while it cannot see the market?
 
 ![Cost of a gap in the data by its length](../results/xp2.png)
@@ -214,13 +243,35 @@ to 5 runs of 10 s each.
 | `SO_BUSY_POLL` | | | No use on the loopback interface: there is no network card whose queue could be polled |
 | Keep other programs off the processor (core isolation) | | | Not tried yet: it needs a restart with other settings |
 
+### Does the simulator predict the live programs?
+
+Their medians, yes. The rare long delays, no. The simulator ran the scenario of the measurement with the same price moves.
+It was told the medians of the live programs: how long they need, and how long the messages are on their way. The time to
+safe begins with a move of the price and ends when no quote loses money any more. In µs, the median of five runs, with order
+entry over kernel TCP:
+
+| | Simulator | Live | Difference |
+|---|---:|---:|---:|
+| p50, before the optimisations | 85.7 | 84.9 | +1% |
+| p50, now | 28.3 | 28.5 | -1% |
+| p99, before the optimisations | 91.8 | 107.8 | -15% |
+| p99, now | 33.1 | 38.7 | -14% |
+| Longest, before the optimisations | 97.8 | 1,081.3 | -91% |
+| Longest, now | 38.7 | 432.8 | -91% |
+
+That the medians agree mostly shows that the simulator adds up its parts correctly, because the parts are measured medians
+themselves. In the simulator, the same work always takes the same time, and there is no operating system that interrupts a
+program. That may explain the rest; I have not measured it.
+
+[All numbers](../results/xp6.md)
+
 ## Repeat the experiments
 
 ```
 cd analysis && uv run xp1.py
 ```
 
-`xp1_side.py`, `xp2.py` and `xp5.py` work the same way. `xp1_recorded.py` needs a directory of moves; the text at the top of
+`xp1_side.py`, `xp1_measured.py`, `xp2.py`, `xp5.py` and `xp6.py` work the same way. `xp1_recorded.py` needs a directory of moves; the text at the top of
 `moves_from_itch.py` says how to make one. The first line of each CSV file in `results/` names the commit that
 made it. I ran them on an Apple M4.
 
