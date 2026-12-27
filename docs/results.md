@@ -142,15 +142,17 @@ Yes, if the sniper is only a little faster or slower. The simulator assumes that
 written. The live market maker needs 12.9 µs for that, and about as long as assumed for each message (1.0 µs). With these
 times, experiment 1 ran again.
 
-- Against a sniper that needs 40 µs, the first message still arrives in time, after about 34 µs, but the later ones come too
-  late. Without a deferral and with 500 messages for the sniper, the captured edge changes like this:
+- Against a sniper that needs 40 µs, the first message still arrives in time, after a median of 36 µs. Each further one
+  takes over 1 µs more: 5% of the second messages come too late, 23% of the third and half of the fourth (200 messages
+  per second, `worst_first`, seeds 1 to 3). Without a deferral and with 500 messages for the sniper, the captured edge
+  changes like this:
 
-| Messages per second | `worst_first` | `delete_requote` | `reserve_delete` | `cost_based` |
-|---:|---:|---:|---:|---:|
-| 15 | -25,711 → -26,310 | -27,457 → -27,603 | 2,875 → 2,126 | 2,359 → 1,339 |
-| 25 | -9,916 → -17,503 | -30,996 → -31,215 | 5,047 → 793 | 4,939 → 834 |
-| 50 | 6,116 → -2,889 | -16,552 → -16,447 | 6,120 → -1,698 | 6,122 → -1,393 |
-| 200 | 6,508 → 376 | 6,562 → 6,418 | 6,508 → 376 | 6,508 → 376 |
+| Messages per second | `batch` | `worst_first` | `delete_requote` | `reserve_delete` | `cost_based` |
+|---:|---:|---:|---:|---:|---:|
+| 15 | -30,346 → -30,367 | -25,711 → -26,310 | -27,457 → -27,603 | 2,875 → 2,126 | 2,359 → 1,339 |
+| 25 | -34,163 → -35,451 | -9,916 → -17,503 | -30,996 → -31,215 | 5,047 → 793 | 4,939 → 834 |
+| 50 | -23,586 → -32,951 | 6,116 → -2,889 | -16,552 → -16,447 | 6,120 → -1,698 | 6,122 → -1,393 |
+| 200 | 6,194 → -19,174 | 6,508 → 376 | 6,562 → 6,418 | 6,508 → 376 | 6,508 → 376 |
 
 - With 200 messages, `delete_requote` is now by far the best policy there. Its first message deletes all quotes, while the
   other policies need several messages to replace those that lose money.
@@ -220,10 +222,10 @@ replaces a quote that loses money, with order entry over kernel TCP. Before the 
 - **Round trip** begins before the exchange sends the packet and ends when it has read the last of those messages, so it
   includes both kernels. Part of its improvement comes from the exchange: it now reads several messages at once, and the 8
   to 12 µs that it needs to handle each one no longer count.
-- **Repetition:** after a fix that changed the order of sending in a rare case, I measured both versions again
-  ([before](../results/latency_before_again.json), [now](../results/latency_again.json)). The median reaction was 48.9
-  µs before and 18.8 µs now, the p99 65.2 and 24.1 µs. The medians of single runs overlap with those in the table, so
-  the fix made no measurable difference. The table and the experiments keep the first measurement.
+- **Repetition:** after a fix that changed, in a rare case, which messages leave together, I measured both versions
+  again ([before](../results/latency_before_again.json), [now](../results/latency_again.json)). The median reaction was
+  48.9 µs before and 18.8 µs now, the p99 65.2 and 24.1 µs. The medians of single runs overlap with those in the table,
+  so the fix made no measurable difference. The table and the experiments keep the first measurement.
 - **Moves without a reaction:** 0 before, 0 now. In the repetition, this compares the exchange's record of its moves
   with the reactions. The first measurement only used the market maker's own record, which can miss some.
 
