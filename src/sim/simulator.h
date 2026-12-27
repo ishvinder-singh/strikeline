@@ -10,7 +10,6 @@
 #include <queue>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "base/time.h"
@@ -137,7 +136,7 @@ class Simulator final : private ExchangeSink, private ClientSink {
   void RunClient();
   void HandClientInput(const Event& input);
   void RestartClient();
-  // The one that the client may know, or null.
+  // The one that the client may know, or none.
   [[nodiscard]] std::optional<SurfaceUpdate> SurfaceForClient() const;
   std::size_t StoreBytes(std::span<const std::byte> bytes);
   // Sends bytes over a connection, `type` says to which end.

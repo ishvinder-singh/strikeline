@@ -236,8 +236,7 @@ void AfXdpReceiver::Reject(FrameStatus status) {
       "machine, its virtual network interface leaves them to a card that does "
       "not exist. Turn off transmit offload there, with \"ethtool -K INTERFACE "
       "tx off\". The loopback interface does not allow that, so AF_XDP does "
-      "not "
-      "work there");
+      "not work there");
 }
 
 std::string AfXdpReceiver::Describe() const {

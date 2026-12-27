@@ -39,8 +39,8 @@ class EdgeRate {
   double rate_;
   bool is_quoting_ = false;
   TimeNs since_ = 0;  // the last change of is_quoting_ or rate_
-  TimeNs quoted_ =
-      0;  // since the last change of rate_, without the running span
+  // Since the last change of rate_, without the running span.
+  TimeNs quoted_ = 0;
 };
 
 }  // namespace strikeline

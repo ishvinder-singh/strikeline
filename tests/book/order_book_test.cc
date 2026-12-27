@@ -183,7 +183,7 @@ TEST(Book, SurvivesCollisions) {
   EXPECT_EQ(largest, kEntries);
 }
 
-// Random operations on both books. About one in five is invalid.
+// Random operations on both books. More than half are invalid.
 class BookDriver {
  public:
   // Every fourth seed sends most orders to one side with many prices, which
@@ -236,7 +236,7 @@ class BookDriver {
  private:
   static constexpr std::size_t kOrders = 200;
 
-  // An ID that is probably resting.
+  // One of the latest 300 IDs. About 40% of these orders still rest.
   OrderId AnyId() {
     const OrderId newest = next_id_ + 2;
     const auto back = static_cast<OrderId>(random_.Index(300));

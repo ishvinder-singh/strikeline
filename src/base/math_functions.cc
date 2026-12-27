@@ -30,8 +30,8 @@ double Polynomial(double x, const std::array<double, kTerms>& c) {
 }
 
 // Doubles of this size are whole numbers, and their low bits are that number.
-// Vector instructions cannot convert between doubles and 64-bit integers, but
-// they can add this and look at the bits.
+// Before AVX-512, x86-64 has no vector instructions that convert between
+// doubles and 64-bit integers, but it can add this and look at the bits.
 constexpr double kTwo52 = 0x1p52;
 
 // The functions below have no branches, so that a loop over them can use vector

@@ -11,7 +11,9 @@ from the standard input, and the program stops reading after the last window:
 The future follows the middle between the best bid and ask that Nasdaq shows. Each window begins at the future's usual
 start price. The future moves to the nearest price of its own as soon as the stock has moved by a tick of the future.
 On a small exchange, the best prices are often far apart, and the middle flickers although the stock is still. With
---widest, the middle counts only while they are at most so many cents apart. Use the files as world.moves_file. The data belongs to Nasdaq, so this repository does not contain any.
+--widest, the middle counts only while they are at most so many cents apart.
+
+Use the files as world.moves_file. The data belongs to Nasdaq, so this repository does not contain any.
 """
 
 import argparse

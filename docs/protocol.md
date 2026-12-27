@@ -15,8 +15,8 @@ ideas come from Eurex T7; the formats are this project's own and compatible with
   before put. Both sides know the contracts beforehand.
 - Side: 0 = bid, 1 = ask. Product and channel: 1 = future, 2 = options.
 - The **epoch** starts at 1 and rises by 1 when the exchange restarts, unless it has lost its memory: then it is 1 again.
-- Order IDs and trade IDs each start at `(epoch - 1) * 2^40 + 1` and rise by 1 across both products. Both are therefore
-  never reused.
+- Order IDs and trade IDs each start at `(epoch - 1) * 2^40 + 1` and rise by 1 across both products. So neither is used
+  twice, unless the exchange has lost its memory.
 
 ## Market data
 

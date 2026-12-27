@@ -21,8 +21,8 @@ const std::array<Preset, 5>& Presets() {
       {.name = "One message in reserve",
        .what_to_look_for =
            "The same market, but the last message is kept to delete all "
-           "quotes: "
-           "the loss nearly disappears, and the quotes are live for less time.",
+           "quotes: the loss nearly disappears, and the quotes are live for "
+           "less time.",
        .setup = {.message_limit = 15}},
       {.name = "A faster opponent",
        .what_to_look_for =
