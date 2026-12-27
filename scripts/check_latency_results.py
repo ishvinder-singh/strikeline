@@ -59,8 +59,8 @@ def errors_in(result):
             errors.append(f"run {number}: a journal has no end")
         if run["reactions"] < REACTIONS * seconds:
             errors.append(f"run {number}: fewer than {REACTIONS} reactions per second")
-        if run["unprotected_moves"] > 0:
-            errors.append(f"run {number}: moves without a reaction")
+        if run["unprotected_moves"] != 0:
+            errors.append(f"run {number}: moves without a reaction, or reactions without a move")
     return errors
 
 
@@ -100,6 +100,7 @@ def check_this_script():
     noticed(lambda bad: bad["runs"].pop())
     noticed(lambda bad: bad["runs"][0].update(reactions=42 * REACTIONS - 1))
     noticed(lambda bad: bad["runs"][4].update(unprotected_moves=1))
+    noticed(lambda bad: bad["runs"][4].update(unprotected_moves=-1))
     noticed(lambda bad: bad.update(protective_messages=MESSAGES - 1))
     noticed(lambda bad: bad["runs"][2]["lateness"].update({"99": LATEST_SEND + 1}))
     noticed(lambda bad: bad["runs"][3]["losses"]["maker"].update(packets_dropped=1))

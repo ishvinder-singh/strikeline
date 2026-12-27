@@ -118,11 +118,20 @@ def measure(world, maker):
         "lateness": percentiles(lateness),
         "reactions": len(samples["reaction"]),
         "protective_messages": messages,
-        # Between the first reaction and the last one. Each move sends one packet and makes quotes lose money.
-        "unprotected_moves": sum(reactions[0] < time <= reactions[-1] for time in moves) + 1 - len(reactions),
+        "unprotected_moves": without_reaction(moves, reactions),
         "losses": losses,
         "afxdp_mode": afxdp_mode,
     }, samples
+
+
+def without_reaction(moves, reactions):
+    """How many moves between the first reaction and the last one had none.
+
+    Each move sends one packet. A move while the market maker has no quotes counts too, although nothing loses money.
+    """
+    if not reactions:
+        return len(moves)
+    return sum(reactions[0] < time <= reactions[-1] for time in moves) + 1 - len(reactions)
 
 
 def percentiles(values):
