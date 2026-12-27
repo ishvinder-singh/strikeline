@@ -131,8 +131,9 @@ if(NOT EMSCRIPTEN)
     --seeds 1-3)
   add_test(NAME sl_sim.names_a_wrong_key COMMAND sl_sim_app ${scenario} --set world.speed=1)
   set_tests_properties(sl_sim.names_a_wrong_key PROPERTIES PASS_REGULAR_EXPRESSION "unknown key 'speed'")
-  # Sanitizers add calls of their own, so the symbols of such a build say nothing.
-  if(NOT SL_SANITIZE)
+  # Sanitizers add calls of their own, so the symbols of such a build say nothing. With link-time optimisation, the
+  # libraries have no machine code yet, and not every nm can read what they have instead.
+  if(NOT SL_SANITIZE AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION)
     add_test(NAME script.symbols COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_symbols.py
       $<TARGET_FILE:sl_base> $<TARGET_FILE:sl_protocol> $<TARGET_FILE:sl_book> $<TARGET_FILE:sl_exchange>
       $<TARGET_FILE:sl_pricing> $<TARGET_FILE:sl_feed> $<TARGET_FILE:sl_journal>
