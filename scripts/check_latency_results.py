@@ -1,6 +1,6 @@
 """Checks that each published latency result says where it comes from, and that its runs count.
 
-  check_latency_results.py            checks results/latency*.json
+  check_latency_results.py            checks results/latency*.json and results/xp3.json
   check_latency_results.py FILE...    checks these files
 """
 
@@ -59,8 +59,23 @@ def errors_in(result):
             errors.append(f"run {number}: a journal has no end")
         if run["reactions"] < REACTIONS * seconds:
             errors.append(f"run {number}: fewer than {REACTIONS} reactions per second")
-        if run["unprotected_moves"] != 0:
-            errors.append(f"run {number}: moves without a reaction, or reactions without a move")
+        if run["unprotected_moves"] > 0:
+            errors.append(f"run {number}: moves without a reaction")
+        if run["unprotected_moves"] < 0:
+            errors.append(f"run {number}: reactions without a move")
+    return errors
+
+
+def errors_in_experiment_3(results):
+    """Its runs may be late if the totals leave them out, and on the busy machine, moves may have no reaction."""
+    errors = []
+    for result in results:
+        allowed = ["the world sent too late"] + ["moves without a reaction"] * (result["machine"] == "busy")
+        found = [error for error in errors_in(result) if not error.endswith(tuple(allowed))]
+        counting = [run for run in result["runs"] if run["lateness"]["99"] <= LATEST_SEND]
+        if result["protective_messages"] != sum(run["protective_messages"] for run in counting):
+            found.append("the totals contain a run that does not count")
+        errors += [f"{result['machine']}, {result['receiver']}: {error}" for error in found]
     return errors
 
 
@@ -105,13 +120,25 @@ def check_this_script():
     noticed(lambda bad: bad["runs"][2]["lateness"].update({"99": LATEST_SEND + 1}))
     noticed(lambda bad: bad["runs"][3]["losses"]["maker"].update(packets_dropped=1))
 
+    busy = copy.deepcopy(good) | {"machine": "busy", "receiver": "kernel"}
+    for run in busy["runs"]:
+        run.update(protective_messages=MESSAGES // 4, unprotected_moves=1)
+    busy["runs"][0]["lateness"]["99"] = LATEST_SEND + 1
+    assert errors_in_experiment_3([busy]) == []
+    quiet = busy | {"machine": "quiet"}
+    assert len(errors_in_experiment_3([busy, quiet])) == RUNS
+    assert len(errors_in_experiment_3([busy | {"protective_messages": 2 * MESSAGES}])) == 1
+    assert len(errors_in_experiment_3([busy | {"context": good["context"] | {"cpu": "unknown"}}])) == 1
+
 
 def main():
     check_this_script()
-    files = [Path(name) for name in sys.argv[1:]] or sorted((ROOT / "results").glob("latency*.json"))
+    published = [*sorted((ROOT / "results").glob("latency*.json")), ROOT / "results/xp3.json"]
+    files = [Path(name) for name in sys.argv[1:]] or published
     failed = False
     for file in files:
-        errors = errors_in(json.loads(file.read_text()))
+        result = json.loads(file.read_text())
+        errors = errors_in_experiment_3(result) if isinstance(result, list) else errors_in(result)
         failed |= bool(errors)
         print(f"{file.name}: {'; '.join(errors) or 'ok'}")
     print(f"{len(files)} results checked")

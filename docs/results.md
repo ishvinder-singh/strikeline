@@ -37,7 +37,7 @@ script now says "many" and "few". If "fast" means a short reaction time, the exp
 | If the simulator is told the measured times, its median time to safe is within 10% of the live one, and its longest is less than half | Yes: 1%, and 9% of the live one |
 | Its p99 is at least 20% too low | Wrong: 14 to 15% |
 | AF_XDP makes the way of the market data shorter | Does not show over a virtual cable, on a quiet machine or on a busy one |
-| With it, the way of the orders takes most of what remains | Open: the measurement contains both ways together |
+| With it, the way of the orders takes most of what remains | Open: the time in the calls that send them is not measured separately |
 | With 15 or 25 messages per second, it pays to keep some for the next move. With 200 it matters little | Yes. With 200, the difference is at most 3% |
 | If `cost_based` expects a smaller loss, it does better against a sniper with few messages and worse against one with many | Yes, with 15 or 25 messages per second |
 | In short gaps of the feed it is best to wait, in long ones to delete all quotes | Only the second half shows |
@@ -278,9 +278,10 @@ program. That may explain the rest; I have not measured it.
 ### Does it help to receive the market data around the kernel?
 
 Not measurably, over a virtual cable. With AF_XDP, the packets with the future's price reach the market maker without
-the kernel's network stack. The orders still go over the kernel's TCP. In µs, with order entry over kernel TCP:
+the receiving side of the kernel's network stack. The exchange still sends them through the kernel, and the orders go
+over the kernel's TCP. In µs, with order entry over kernel TCP:
 
-| Machine | Receiver | Round trip, p50 | p50 of each run | Round trip, p99 | p99 of each run | Outside the market maker, p50 | Runs that count |
+| Machine | Receiver | Round trip, p50 | p50 of single runs that count | Round trip, p99 | p99 of single runs that count | Outside the market maker, p50 | Runs that count |
 |---|---|---:|---|---:|---|---:|---:|
 | Quiet | Kernel | 30.1 | 29.7 to 30.6 | 42.3 | 40.0 to 46.8 | 10.2 | 5 of 5 |
 | Quiet | Kernel, busy polling | 30.2 | 28.9 to 32.7 | 42.3 | 37.8 to 45.8 | 10.4 | 4 of 5 |
@@ -291,10 +292,12 @@ the kernel's network stack. The orders still go over the kernel's TCP. In µs, w
 
 - The differences between the receivers are smaller than the spread between the runs with the kernel's sockets.
 - **Expected:** AF_XDP makes the way of the market data shorter, but the way of the orders takes most of what remains.
-  The first half does not show. The second one stays open, because "outside the market maker" contains both ways.
-- **How:** both programs run on the laptop, in network namespaces that a virtual cable connects. There, the kernel still
-  copies each packet for AF_XDP. Without that copy, which needs a network card that supports it, the result may differ.
-  I have not tried that.
+  The first half does not show. The second one stays open: outside the market maker, the orders take at most the 10.2 of
+  30.0 µs that both ways need together on the quiet machine. How long the calls take that send them is not measured
+  separately. That time counts as part of the market maker's reaction.
+- **How:** both programs run on the laptop, in network namespaces that a virtual cable connects. There, the kernel
+  copies each packet for AF_XDP. I have not looked for the reason why nothing is gained, and not tried AF_XDP without
+  that copy, which needs a network card that supports it.
 - **Busy** means that a program copies memory on each of the eight processors that share no core with one of the four
   measured ones.
 - A run counts if the exchange sent at least 99% of its packets at most 10 µs late. In those on the busy machine, 11 of
