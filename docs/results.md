@@ -1,9 +1,10 @@
 # Results
 
 The experiments ran in the simulator, and its costs are assumptions: the market maker needs 1 µs for an event, 5 µs to price
-all options and 1 µs for each message. [The live programs](#how-fast-does-the-live-market-maker-react) need longer, and I
-repeated experiment 1 [with their times](#does-it-matter-how-fast-the-market-maker-really-is), but not the other
-experiments. The price moves are random numbers, except in [one experiment](#does-it-matter-with-real-prices).
+all options and 1 µs for each message. [The live programs](#how-fast-does-the-live-market-maker-react) need twice as long
+until the first message has left. I repeated experiment 1 [with their
+times](#does-it-matter-how-fast-the-market-maker-really-is), but not the other experiments. The price moves are random
+numbers, except in [one experiment](#does-it-matter-with-real-prices).
 
 **The random market is turbulent.** Its moves amount to a volatility of 95% per year (252 days of 6.5 hours), also because 3% of
 them are four times as large as usual. The recorded moves in that experiment have 11 and 46%. The options count time around the
@@ -112,10 +113,10 @@ The lead of `reserve_delete` in price units per second, from the lowest to the h
 
 | Messages per second | Those of the sniper | Random moves | 2 March 2020 | 30 December 2019 |
 |---:|---:|---:|---:|---:|
-| 15 | 20 | -1,484 to -785 | -505 to -396 | -3 to +1 |
+| 15 | 20 | -1,484 to -786 | -505 to -396 | -3 to +1 |
 | 15 | 500 | +16,956 to +28,586 | +730 to +1,452 | -40 to +14 |
-| 25 | 20 | -958 to -609 | -21 to -5 | -3 to -1 |
-| 25 | 500 | +12,434 to +15,034 | +37 to +918 | -61 to +6 |
+| 25 | 20 | -957 to -609 | -21 to -5 | -3 to -1 |
+| 25 | 500 | +12,435 to +15,035 | +37 to +918 | -61 to +6 |
 | 50 | 20 | -10 to -3 | 0 | -4 to -2 |
 | 50 | 500 | -6 to +11,772 | 0 to +809 | -56 to +35 |
 | 200 | 20 | 0 | 0 | 0 |
@@ -271,9 +272,10 @@ program. That may explain the rest; I have not measured it.
 cd analysis && uv run xp1.py
 ```
 
-`xp1_side.py`, `xp1_measured.py`, `xp2.py`, `xp5.py` and `xp6.py` work the same way. `xp1_recorded.py` needs a directory of moves; the text at the top of
-`moves_from_itch.py` says how to make one. The first line of each CSV file in `results/` names the commit that
-made it. I ran them on an Apple M4.
+`xp1_side.py`, `xp1_measured.py`, `xp2.py`, `xp5.py` and `xp6.py` work the same way. `xp1_recorded.py` needs a directory of
+moves and a name for the results, such as `uv run xp1_recorded.py moves my_day`; the text at the top of `moves_from_itch.py`
+says how to make the moves. The first line of each CSV file in `results/` names the commit that made it. I ran them on an
+Apple M4.
 
 The latency needs Linux on x86-64 and four free processors. The commit, the compiler and the settings are in the result files,
 [before](../results/latency_before.json) and [now](../results/latency.json):

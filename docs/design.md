@@ -98,7 +98,7 @@ this news may still be on its way. If some of it is lost, the fit path fits noth
 The simulator runs everything in one thread, in simulated time. Its events are packets, messages, moves, orders of
 traders and timers. A message takes a fixed time plus a random one. The market maker needs time too: 1 µs for an event, 5 µs
 to price all options and 1 µs for each message. These numbers are assumptions.
-[The live programs](results.md#how-fast-does-the-live-market-maker-react) need longer.
+[The live programs](results.md#how-fast-does-the-live-market-maker-react) need twice as long until the first message has left.
 
 A seed and a configuration fix a run. The same run gives the same journal, byte for byte, with GCC and Clang, on ARM, x86-64
 and in WebAssembly. That takes
