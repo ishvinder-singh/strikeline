@@ -1,0 +1,394 @@
+{
+  "context": {
+    "commit": "b1e4cb9b3110",
+    "config": "[world]\nexpiry_days = 30, 90, 180\nsurface_1 = 0.00223693, 0.00426082, -0.55, 0, 0.1\nsurface_2 = 0.00747715, 0.00890137, -0.5, 0, 0.16\nsurface_3 = 0.01647123, 0.01479452, -0.45, 0, 0.22\nsurface_4 = 0.02470685, 0.02219178, -0.45, 0, 0.22\nstrike_step = 2500, 5000, 7500\nstrikes = 33\nstart_price = 500025\nmove_rate = 10\nmove_size = 50\nsurface_shape = svi\nsurface_sd = 0\nsurface_half_life = 30000000000ns\nquoters = 0\nquoter_half_spread = 120\nquoter_qty = 20\nquoter_noise = 0.0025\ntaker_rate = 40\ntaker_max_qty = 5\ntaker_max_cost = 200\nsnipers = 0\nsniper_latency = 40000ns\nsniper_limit = 500\nduration = 42000000000ns\nseed = 5\n[exchange]\nthrottle_limit = 100000\nthrottle_window = 1000000000ns\nreject_limit = 100\nmax_quote_entries = 20\ndeferral = 0ns\nexchange_cost = 500ns\nheartbeat_interval = 1000000ns\nsnapshot_interval_fut = 5000000ns\nsnapshot_interval_opt = 50000000ns\n[maker]\npolicy = worst_first\nvol_source = true\nfixed_vol = 0.18, 0.19, 0.2\nfit_interval = 100000000ns\nsettle_time = 5000000ns\nmax_surface_age = 2000000000ns\nmax_option_spread = 600\nhalf_spread = 60\nquote_size = 10\nskew = 0.05\nrequote_ticks = 2\nwiden_factor = 3\njitter_allowance = 2000000ns\nthrottle_backoff = 50000000ns\npace_share = 0.5\nretry_delay = 10000000ns\nhit_rate = 1\ninitial_edge_rate = 7500\ngap_action = delete\ngap_grace = 200000ns\nsilence_limit = 5\nmax_future_spread = 4\nprotection_window = 0ns\nprotection_volume = 50\nprotection_pause = 100000000ns\nmax_position = 100\nmax_delta = 500\nmax_vega = 2e+05\nprice_collar = 500\nhedge_band = 25\n[sim]\ndelay_line_a = 10000ns\ndelay_line_b = 12000ns\ndelay_tcp = 10000ns\ndelay_jitter = 1000ns\ncost_event = 1000ns\ncost_reprice = 5000ns\ncost_message = 1000ns\nfit_cost = 200000ns\nprofile = calm\n[live]\ninterface = 127.0.0.1\nfeed_address = 239.255.0.1\nfeed_port = 21000\norder_address = 127.0.0.1\norder_port = 21010\ncpu_hot = 2\ncpu_fit = 4\ncpu_record = 5\ncpu_world = 0\nreceiver = kernel\nbind_mode = auto\nbusy_poll = 0ns\n",
+    "afxdp_mode": "none, kernel sockets",
+    "machine": "x86_64",
+    "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "flags": "Release -march=x86-64-v3 -O3 -DNDEBUG -flto",
+    "sanitizer": "none",
+    "cpu": "Intel(R) Core(TM) Ultra 5 125U",
+    "kernel": "7.0.0-48-generic",
+    "network_card": "none, loopback interface",
+    "isolated_cpus": "none",
+    "frequency_governor": "performance",
+    "hyper_threading": "1",
+    "cpus": "2,4,5,0",
+    "order_entry": "kernel TCP"
+  },
+  "all_runs": {
+    "priced": {
+      "50": 2400,
+      "90": 4400,
+      "99": 4632,
+      "99.9": 5277,
+      "100": 16641
+    },
+    "first_sent": {
+      "50": 13619,
+      "90": 15472,
+      "99": 17698,
+      "99.9": 24960,
+      "100": 87389
+    },
+    "reaction": {
+      "50": 18778,
+      "90": 21540,
+      "99": 24096,
+      "99.9": 33092,
+      "100": 121853
+    },
+    "round_trip": {
+      "50": 27730,
+      "90": 30095,
+      "99": 38155,
+      "99.9": 209998,
+      "100": 462520
+    },
+    "outside": {
+      "50": 8351,
+      "90": 10811,
+      "99": 13460,
+      "99.9": 192336,
+      "100": 442072
+    }
+  },
+  "protective_messages": 653407,
+  "runs": [
+    {
+      "priced": {
+        "50": 2374,
+        "90": 4404,
+        "99": 4652,
+        "99.9": 5268,
+        "100": 14706
+      },
+      "first_sent": {
+        "50": 12947,
+        "90": 15269,
+        "99": 17413,
+        "99.9": 23766,
+        "100": 72102
+      },
+      "reaction": {
+        "50": 18329,
+        "90": 21257,
+        "99": 23644,
+        "99.9": 32227,
+        "100": 104063
+      },
+      "round_trip": {
+        "50": 27057,
+        "90": 29421,
+        "99": 37642,
+        "99.9": 210810,
+        "100": 462520
+      },
+      "outside": {
+        "50": 8295,
+        "90": 10785,
+        "99": 12658,
+        "99.9": 193738,
+        "100": 442072
+      },
+      "time_to_safe": {
+        "50": 27557,
+        "99": 38348,
+        "100": 463131
+      },
+      "lateness": {
+        "50": 577,
+        "90": 718,
+        "99": 1004,
+        "99.9": 13017483,
+        "100": 54953512
+      },
+      "reactions": 20505,
+      "protective_messages": 131318,
+      "unprotected_moves": 0,
+      "losses": {
+        "world": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        },
+        "maker": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        }
+      },
+      "valid": true
+    },
+    {
+      "priced": {
+        "50": 2382,
+        "90": 4412,
+        "99": 4621,
+        "99.9": 5259,
+        "100": 16264
+      },
+      "first_sent": {
+        "50": 12991,
+        "90": 15290,
+        "99": 17523,
+        "99.9": 24055,
+        "100": 84011
+      },
+      "reaction": {
+        "50": 18379,
+        "90": 21281,
+        "99": 23843,
+        "99.9": 31764,
+        "100": 105892
+      },
+      "round_trip": {
+        "50": 27006,
+        "90": 29436,
+        "99": 35443,
+        "99.9": 220009,
+        "100": 442547
+      },
+      "outside": {
+        "50": 8246,
+        "90": 10690,
+        "99": 12171,
+        "99.9": 203169,
+        "100": 422498
+      },
+      "time_to_safe": {
+        "50": 27525,
+        "99": 36018,
+        "100": 443022
+      },
+      "lateness": {
+        "50": 595,
+        "90": 745,
+        "99": 1030,
+        "99.9": 13390915,
+        "100": 55326928
+      },
+      "reactions": 20513,
+      "protective_messages": 129862,
+      "unprotected_moves": 0,
+      "losses": {
+        "world": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        },
+        "maker": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        }
+      },
+      "valid": true
+    },
+    {
+      "priced": {
+        "50": 2499,
+        "90": 4405,
+        "99": 4661,
+        "99.9": 5295,
+        "100": 16487
+      },
+      "first_sent": {
+        "50": 14150,
+        "90": 15748,
+        "99": 17846,
+        "99.9": 26012,
+        "100": 87389
+      },
+      "reaction": {
+        "50": 19568,
+        "90": 21900,
+        "99": 24260,
+        "99.9": 34880,
+        "100": 121058
+      },
+      "round_trip": {
+        "50": 28302,
+        "90": 30768,
+        "99": 40629,
+        "99.9": 209141,
+        "100": 422211
+      },
+      "outside": {
+        "50": 8450,
+        "90": 10956,
+        "99": 15924,
+        "99.9": 192208,
+        "100": 401064
+      },
+      "time_to_safe": {
+        "50": 28842,
+        "99": 41245,
+        "100": 423537
+      },
+      "lateness": {
+        "50": 612,
+        "90": 779,
+        "99": 1118,
+        "99.9": 12509564,
+        "100": 54452108
+      },
+      "reactions": 20518,
+      "protective_messages": 131449,
+      "unprotected_moves": 0,
+      "losses": {
+        "world": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        },
+        "maker": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        }
+      },
+      "valid": true
+    },
+    {
+      "priced": {
+        "50": 2393,
+        "90": 4388,
+        "99": 4613,
+        "99.9": 5217,
+        "100": 16641
+      },
+      "first_sent": {
+        "50": 13804,
+        "90": 15447,
+        "99": 17595,
+        "99.9": 24946,
+        "100": 81918
+      },
+      "reaction": {
+        "50": 19076,
+        "90": 21546,
+        "99": 23894,
+        "99.9": 33460,
+        "100": 121853
+      },
+      "round_trip": {
+        "50": 27915,
+        "90": 30098,
+        "99": 36324,
+        "99.9": 208443,
+        "100": 426334
+      },
+      "outside": {
+        "50": 8386,
+        "90": 10770,
+        "99": 12759,
+        "99.9": 190489,
+        "100": 408619
+      },
+      "time_to_safe": {
+        "50": 28434,
+        "99": 36891,
+        "100": 426825
+      },
+      "lateness": {
+        "50": 600,
+        "90": 747,
+        "99": 1019,
+        "99.9": 13126478,
+        "100": 55049914
+      },
+      "reactions": 20519,
+      "protective_messages": 131607,
+      "unprotected_moves": 0,
+      "losses": {
+        "world": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        },
+        "maker": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        }
+      },
+      "valid": true
+    },
+    {
+      "priced": {
+        "50": 2388,
+        "90": 4389,
+        "99": 4612,
+        "99.9": 5371,
+        "100": 13424
+      },
+      "first_sent": {
+        "50": 13673,
+        "90": 15592,
+        "99": 17870,
+        "99.9": 24942,
+        "100": 71774
+      },
+      "reaction": {
+        "50": 18895,
+        "90": 21708,
+        "99": 24351,
+        "99.9": 32553,
+        "100": 105471
+      },
+      "round_trip": {
+        "50": 27890,
+        "90": 30510,
+        "99": 43111,
+        "99.9": 209515,
+        "100": 218875
+      },
+      "outside": {
+        "50": 8410,
+        "90": 10879,
+        "99": 19842,
+        "99.9": 191364,
+        "100": 199290
+      },
+      "time_to_safe": {
+        "50": 28396,
+        "99": 43538,
+        "100": 219379
+      },
+      "lateness": {
+        "50": 584,
+        "90": 739,
+        "99": 1075,
+        "99.9": 13452762,
+        "100": 55384469
+      },
+      "reactions": 20516,
+      "protective_messages": 129171,
+      "unprotected_moves": 0,
+      "losses": {
+        "world": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        },
+        "maker": {
+          "records": 0,
+          "wire_log_entries": 0,
+          "packets_dropped": 0,
+          "packets_not_sent": 0
+        }
+      },
+      "valid": true
+    }
+  ]
+}

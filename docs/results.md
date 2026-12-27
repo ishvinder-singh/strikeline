@@ -220,7 +220,12 @@ replaces a quote that loses money, with order entry over kernel TCP. Before the 
 - **Round trip** begins before the exchange sends the packet and ends when it has read the last of those messages, so it
   includes both kernels. Part of its improvement comes from the exchange: it now reads several messages at once, and the 8
   to 12 µs that it needs to handle each one no longer count.
-- Moves without a reaction: 0 before, 0 now.
+- **Repetition:** after a fix that changed the order of sending in a rare case, I measured both versions again
+  ([before](../results/latency_before_again.json), [now](../results/latency_again.json)). The median reaction was 48.9
+  µs before and 18.8 µs now, the p99 65.2 and 24.1 µs. The medians of single runs overlap with those in the table, so
+  the fix made no measurable difference. The table and the experiments keep the first measurement.
+- **Moves without a reaction:** 0 before, 0 now. In the repetition, this compares the exchange's record of its moves
+  with the reactions. The first measurement only used the market maker's own record, which can miss some.
 
 What each step changed, as the median reaction in µs. Each line compares two versions that took turns on the laptop, for 3
 to 5 runs of 10 s each.
