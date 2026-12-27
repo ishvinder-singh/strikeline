@@ -47,12 +47,10 @@ void DrawSettings(std::uint64_t seed, SimConfig& sim) {
   const auto draw = [&random](std::int64_t low, std::int64_t high) {
     return low + random.Index(high - low + 1);
   };
-  constexpr std::array kPolicies = {"batch", "worst_first", "delete_requote",
-                                    "reserve_delete", "cost_based"};
   constexpr std::array kGapActions = {"keep", "widen", "delete"};
   WorldConfig& world = sim.world;
   MakerConfig& maker = sim.maker;
-  maker.policy = kPolicies.at(static_cast<std::size_t>(draw(0, 4)));
+  maker.policy = kPolicyNames.at(static_cast<std::size_t>(draw(0, 4)));
   maker.gap_action = kGapActions.at(static_cast<std::size_t>(draw(0, 2)));
   maker.max_position = draw(10, 100);
   world.move_rate *= static_cast<double>(draw(1, 20)) / 10;

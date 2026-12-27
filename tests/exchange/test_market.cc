@@ -98,16 +98,8 @@ void TestMarket::Disconnect(ConnectionId client) {
 
 void TestMarket::SendQuotes(ConnectionId client,
                             const std::vector<QuoteEntry>& entries) {
-  std::vector<std::byte> bytes;
-  const std::size_t length =
-      sizeof(MassQuote) + entries.size() * sizeof(QuoteEntry);
-  AppendBytes(
-      bytes,
-      MassQuote{.header = HeaderFor<MassQuote>(Clients(client).next_seq++,
-                                               ToWire(), length),
-                .entry_count = static_cast<std::uint8_t>(entries.size())});
-  for (const QuoteEntry& entry : entries) AppendBytes(bytes, entry);
-  SendBytes(client, bytes);
+  SendBytes(client,
+            MakeMassQuote(Clients(client).next_seq++, ToWire(), entries));
 }
 
 void TestMarket::SendBytes(ConnectionId client,

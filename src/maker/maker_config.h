@@ -1,9 +1,11 @@
 #ifndef STRIKELINE_MAKER_MAKER_CONFIG_H_
 #define STRIKELINE_MAKER_MAKER_CONFIG_H_
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/config.h"
@@ -22,6 +24,8 @@ enum class Policy : std::uint8_t {
   kReserveDelete,  // deletes all if it cannot replace the losing quotes in time
   kCostBased,      // deletes all if that costs less than the losing quotes
 };
+inline constexpr std::array<std::string_view, 5> kPolicyNames = {
+    "batch", "worst_first", "delete_requote", "reserve_delete", "cost_based"};
 
 // A fit needs at least so many options of an expiry.
 inline constexpr std::size_t kFewestFitOptions = 5;

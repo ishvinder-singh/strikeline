@@ -38,7 +38,7 @@ double EdgeOf(Side side, Price price, double value) {
 
 }  // namespace
 
-Quoter::Quoter(const MakerConfig& config, std::size_t max_entries,
+Quoter::Quoter(const MakerConfig& config, const ExchangeRules& rules,
                const Contracts& contracts)
     : contracts_(contracts),
       policy_(PolicyOf(config)),
@@ -52,13 +52,9 @@ Quoter::Quoter(const MakerConfig& config, std::size_t max_entries,
       retry_delay_(config.retry_delay),
       pace_share_(config.pace_share),
       hit_rate_(config.hit_rate),
-      max_entries_(max_entries),
+      max_entries_(rules.max_quote_entries),
       messages_to_start_(
-          KeepsAMessage(policy_)
-              ? static_cast<std::uint32_t>(
-                    (contracts.option_count() + max_entries - 1) / max_entries +
-                    1)
-              : 1),
+          KeepsAMessage(policy_) ? MessagesForAll(rules, contracts) + 1 : 1),
       rejections_(2 * contracts.option_count()) {
   changes_.reserve(contracts.option_count());
   keys_.reserve(contracts.option_count());

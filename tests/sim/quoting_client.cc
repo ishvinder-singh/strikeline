@@ -161,27 +161,22 @@ void QuotingClient::SendQuotes(TimeNs now, ClientSink& sink) {
     options.insert(static_cast<InstrumentId>(
         Pick(1, static_cast<std::int64_t>(contracts_.option_count()))));
   }
-  std::vector<std::byte> bytes;
-  AppendBytes(
-      bytes,
-      MassQuote{.header = HeaderFor<MassQuote>(
-                    next_seq_++, static_cast<std::uint64_t>(now),
-                    sizeof(MassQuote) + options.size() * sizeof(QuoteEntry)),
-                .entry_count = static_cast<std::uint8_t>(options.size())});
+  std::vector<QuoteEntry> entries;
   for (const InstrumentId option : options) {
     const double value = PriceOption(contracts_, contracts_.option(option),
                                      surface_, last_future_.units())
                              .value;
     const auto middle = static_cast<std::int32_t>(std::lround(value / 10)) * 10;
     const std::int64_t qty = Pick(0, 12);
-    AppendBytes(bytes,
-                QuoteEntry{.instrument = option,
-                           .sides = QuoteEntry::kBidBit | QuoteEntry::kAskBit,
-                           .bid_price = Price(middle - 60),
-                           .bid_qty = static_cast<Qty>(qty),
-                           .ask_price = Price(middle + 60),
-                           .ask_qty = static_cast<Qty>(qty)});
+    entries.push_back({.instrument = option,
+                       .sides = QuoteEntry::kBidBit | QuoteEntry::kAskBit,
+                       .bid_price = Price(middle - 60),
+                       .bid_qty = static_cast<Qty>(qty),
+                       .ask_price = Price(middle + 60),
+                       .ask_qty = static_cast<Qty>(qty)});
   }
+  const std::vector<std::byte> bytes =
+      MakeMassQuote(next_seq_++, static_cast<std::uint64_t>(now), entries);
   DumpOrderMessage(bytes);
   sink.Send(bytes);
 }

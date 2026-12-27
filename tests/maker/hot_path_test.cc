@@ -13,6 +13,7 @@
 #include <ranges>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/time.h"
@@ -20,6 +21,7 @@
 #include "book/order_book.h"
 #include "feed/feed_handler.h"
 #include "journal/records.h"
+#include "maker/maker_config.h"
 #include "maker/path_messages.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
@@ -103,8 +105,7 @@ TEST(Budget, DeleteAllIsRepeated) {
 // Whatever a policy leaves out for lack of messages follows without another
 // event from outside.
 TEST(Quoter, WakesWhenBudgetReturns) {
-  for (const char* const policy : {"batch", "worst_first", "delete_requote",
-                                   "reserve_delete", "cost_based"}) {
+  for (const std::string_view policy : kPolicyNames) {
     SCOPED_TRACE(policy);
     SimConfig config = QuietFeed();
     config.maker.policy = policy;

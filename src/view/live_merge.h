@@ -2,7 +2,6 @@
 #define STRIKELINE_VIEW_LIVE_MERGE_H_
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>

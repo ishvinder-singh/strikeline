@@ -1,11 +1,9 @@
 #include "maker/maker_config.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <string_view>
 
 #include "base/config.h"
 #include "base/time.h"
@@ -14,13 +12,6 @@
 #include "pricing/vol_surface.h"
 
 namespace strikeline {
-namespace {
-
-// In the order of Policy.
-constexpr std::array<std::string_view, 5> kPolicyNames = {
-    "batch", "worst_first", "delete_requote", "reserve_delete", "cost_based"};
-
-}  // namespace
 
 void AddMakerKeys(Config& config, MakerConfig& maker) {
   constexpr const char* kMaker = "maker";

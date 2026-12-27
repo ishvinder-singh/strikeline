@@ -28,6 +28,7 @@
 #include "pricing/black76.h"
 #include "pricing/contracts.h"
 #include "pricing/vol_surface.h"
+#include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/stream_decoder.h"
 #include "protocol/wire.h"
@@ -178,8 +179,8 @@ class HotPath {
   void RunPolicy(TimeNs now, Sink& sink);
   template <class Sink>
   void SendPlan(TimeNs now, const QuotePlan& plan, Sink& sink);
-  template <class Sink>
   // The first `urgent` entries must not wait for the others.
+  template <class Sink>
   void SendQuotes(TimeNs now, std::span<const QuoteEntry> entries,
                   std::size_t urgent, Sink& sink);
   template <class Sink>

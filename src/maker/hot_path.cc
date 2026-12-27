@@ -36,7 +36,7 @@ HotPath::HotPath(const MakerConfig& config, const ExchangeRules& rules,
                .window = rules.throttle_window,
                .jitter_allowance = config.jitter_allowance,
                .backoff = config.throttle_backoff}),
-      quoter_(config, rules.max_quote_entries, contracts),
+      quoter_(config, rules, contracts),
       edge_rate_(config.initial_edge_rate),
       limits_(config.max_delta, config.max_vega),
       blind_since_(now) {

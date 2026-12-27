@@ -193,20 +193,15 @@ TEST(Codec, RejectsMalformedPackets) {
       PacketError::kBadMessage);
 }
 
-std::vector<std::byte> MakeMassQuote(std::uint32_t seq, std::size_t entries) {
-  std::vector<std::byte> bytes;
-  AppendBytes(
-      bytes,
-      MassQuote{.header = HeaderFor<MassQuote>(
-                    seq, 0, sizeof(MassQuote) + entries * sizeof(QuoteEntry)),
-                .entry_count = static_cast<std::uint8_t>(entries)});
-  for (std::size_t i = 0; i < entries; ++i) {
-    AppendBytes(bytes, QuoteEntry{.instrument = static_cast<InstrumentId>(i),
-                                  .sides = 1,
-                                  .bid_price = Price(10),
-                                  .bid_qty = 1});
+std::vector<QuoteEntry> MakeEntries(std::size_t count) {
+  std::vector<QuoteEntry> entries;
+  for (std::size_t i = 0; i < count; ++i) {
+    entries.push_back({.instrument = static_cast<InstrumentId>(i),
+                       .sides = 1,
+                       .bid_price = Price(10),
+                       .bid_qty = 1});
   }
-  return bytes;
+  return entries;
 }
 
 TEST(Codec, AnySplitGivesTheSameMessages) {
@@ -226,8 +221,9 @@ TEST(Codec, AnySplitGivesTheSameMessages) {
                                         .client_order_id = random.Next()});
           break;
         default:
-          message = MakeMassQuote(seq, static_cast<std::size_t>(
-                                           random.Index(kMaxQuoteEntries + 1)));
+          message = MakeMassQuote(seq, 0,
+                                  MakeEntries(static_cast<std::size_t>(
+                                      random.Index(kMaxQuoteEntries + 1))));
           break;
       }
       sent.push_back(DescribeMessage(message, HeaderText::kInclude));

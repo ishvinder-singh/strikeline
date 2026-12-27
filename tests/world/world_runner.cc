@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <utility>
 #include <vector>
@@ -57,15 +56,7 @@ void WorldRunner::LogOnMaker() {
 }
 
 void WorldRunner::SendQuotes(const std::vector<QuoteEntry>& entries) {
-  std::vector<std::byte> bytes;
-  AppendBytes(
-      bytes,
-      MassQuote{.header = HeaderFor<MassQuote>(
-                    next_seq_++, 0,
-                    sizeof(MassQuote) + entries.size() * sizeof(QuoteEntry)),
-                .entry_count = static_cast<std::uint8_t>(entries.size())});
-  for (const QuoteEntry& entry : entries) AppendBytes(bytes, entry);
-  SendBytes(bytes);
+  SendBytes(MakeMassQuote(next_seq_++, 0, entries));
 }
 
 void WorldRunner::SendBytes(std::span<const std::byte> bytes) {

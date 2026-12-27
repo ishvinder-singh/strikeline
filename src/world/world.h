@@ -1,7 +1,6 @@
 #ifndef STRIKELINE_WORLD_WORLD_H_
 #define STRIKELINE_WORLD_WORLD_H_
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -11,7 +10,6 @@
 #include "base/time.h"
 #include "base/types.h"
 #include "exchange/exchange.h"
-#include "exchange/exchange_config.h"
 #include "exchange/exchange_sink.h"
 #include "journal/records.h"
 #include "pricing/contracts.h"

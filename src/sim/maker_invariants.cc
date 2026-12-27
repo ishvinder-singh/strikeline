@@ -57,8 +57,9 @@ MakerInvariants::MakerInvariants(const SimConfig& config)
       max_entries_(static_cast<std::size_t>(config.world.max_quote_entries)),
       max_position_(config.maker.max_position),
       has_messages_to_spare_(
-          static_cast<std::size_t>(config.world.throttle_limit) >=
-          2 * ((option_count_ + max_entries_ - 1) / max_entries_)),
+          config.world.throttle_limit >=
+          2 * std::int64_t{MessagesForAll(MakeExchangeRules(config.world),
+                                          MakeContracts(config.world))}),
       has_many_moves_(config.world.move_rate > kManyMoves),
       has_allowance_(config.maker.jitter_allowance > 0 ||
                      config.delay_jitter == 0),

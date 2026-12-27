@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -43,7 +44,7 @@ class Desk {
  public:
   explicit Desk(const MakerConfig& config, std::size_t options = 6,
                 std::uint32_t limit = 10)
-      : quoter(config, 2, MakeOptions(options)),
+      : quoter(config, {.max_quote_entries = 2}, MakeOptions(options)),
         limits(config.max_delta, config.max_vega),
         orders(options),
         budget({.limit = limit,
@@ -119,7 +120,7 @@ class Desk {
   std::uint32_t sent = 0;
 };
 
-MakerConfig ConfigOf(const char* policy) {
+MakerConfig ConfigOf(std::string_view policy) {
   MakerConfig config;
   config.policy = policy;
   config.vol_source = "true";
@@ -263,8 +264,7 @@ TEST(Quoter, CostBasedDeletesIfTheLossIsLarger) {
 }
 
 TEST(Quoter, QuietWhenNothingChanges) {
-  for (const char* policy : {"batch", "worst_first", "delete_requote",
-                             "reserve_delete", "cost_based"}) {
+  for (const std::string_view policy : kPolicyNames) {
     Desk desk(ConfigOf(policy));
     desk.Send(desk.Plan());
     EXPECT_EQ(desk.sent, 3u);

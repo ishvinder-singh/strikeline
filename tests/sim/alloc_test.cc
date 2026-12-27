@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <string_view>
+
 #include "base/time.h"
+#include "maker/maker_config.h"
 #include "sim/faults.h"
 #include "sim/maker_client.h"
 #include "sim/sim_config.h"
@@ -11,8 +14,7 @@ namespace strikeline {
 namespace {
 
 TEST(Alloc, CoreDoesNotAllocateAfterStart) {
-  for (const char* const policy : {"batch", "worst_first", "delete_requote",
-                                   "reserve_delete", "cost_based"}) {
+  for (const std::string_view policy : kPolicyNames) {
     for (const char* const profile : {"calm", "hostile"}) {
       SimInput input;
       input.config.world.duration = 10 * kSecond;

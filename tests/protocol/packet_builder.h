@@ -4,9 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <vector>
 
 #include "protocol/feed_messages.h"
+#include "protocol/order_messages.h"
 
 namespace strikeline {
 
@@ -29,6 +31,19 @@ std::vector<std::byte> MakePacket(PacketHeader header,
   AppendBytes(packet, header);
   (AppendBytes(packet, messages), ...);
   return packet;
+}
+
+inline std::vector<std::byte> MakeMassQuote(
+    std::uint32_t seq, std::uint64_t send_time_ns,
+    std::span<const QuoteEntry> entries) {
+  std::vector<std::byte> bytes;
+  AppendBytes(bytes, MassQuote{.header = HeaderFor<MassQuote>(
+                                   seq, send_time_ns,
+                                   sizeof(MassQuote) + entries.size_bytes()),
+                               .entry_count =
+                                   static_cast<std::uint8_t>(entries.size())});
+  for (const QuoteEntry& entry : entries) AppendBytes(bytes, entry);
+  return bytes;
 }
 
 }  // namespace strikeline

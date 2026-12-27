@@ -2,7 +2,6 @@
 #define STRIKELINE_TESTS_EXCHANGE_JOURNAL_CHECKER_H_
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>

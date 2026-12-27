@@ -113,15 +113,15 @@ void Pit::MoveFuture(std::int32_t change) {
 }
 
 void Pit::Trade(InstrumentId instrument, Side side, Qty qty) {
-  const Side other = side == Side::kBid ? Side::kAsk : Side::kBid;
   const OrderBook& book = exchange_.book(ProductOf(instrument));
-  exchange_.OnOrder(now_, kTakers,
-                    {.price = book.order(book.Front(instrument, other)).price,
-                     .qty = qty,
-                     .instrument = instrument,
-                     .side = side,
-                     .tif = TimeInForce::kImmediateOrCancel},
-                    *this);
+  exchange_.OnOrder(
+      now_, kTakers,
+      {.price = book.order(book.Front(instrument, Opposite(side))).price,
+       .qty = qty,
+       .instrument = instrument,
+       .side = side,
+       .tif = TimeInForce::kImmediateOrCancel},
+      *this);
   Deliver();
 }
 

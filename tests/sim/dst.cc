@@ -10,7 +10,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -189,9 +188,7 @@ Result RunSeed(SimInput input, std::int64_t seed) {
   Result result;
   input.config.world.seed = seed;
   DrawSettings(static_cast<std::uint64_t>(seed), input.config);
-  input.faults = DrawFaults(
-      input.config.profile, static_cast<std::uint64_t>(seed),
-      input.config.world.duration, input.config.maker.vol_source == "fitted");
+  AddDrawnFaults(input);
   for (const Fault& fault : input.faults) {
     const int number = static_cast<int>(fault.type) + 1;
     ++result.situations["fault F" + std::to_string(number)];
@@ -210,7 +207,8 @@ Result RunSeed(SimInput input, std::int64_t seed) {
   return result;
 }
 
-int Main(const std::vector<std::string>& arguments) {
+int Main(std::span<char* const> words) {
+  const std::vector<std::string> arguments(words.begin(), words.end());
   const bool wants_coverage =
       arguments.size() == 4 && arguments[3] == "--coverage";
   if (arguments.size() != 3 && !wants_coverage)
@@ -267,10 +265,5 @@ int Main(const std::vector<std::string>& arguments) {
 }  // namespace strikeline
 
 int main(int argc, char** argv) {
-  try {
-    return strikeline::Main(std::vector<std::string>(argv + 1, argv + argc));
-  } catch (const std::exception& error) {
-    std::cerr << error.what() << "\n";
-    return 2;
-  }
+  return strikeline::RunProgram(argc, argv, strikeline::Main);
 }

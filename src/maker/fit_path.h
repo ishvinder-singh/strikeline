@@ -18,6 +18,8 @@
 #include "maker/own_order_set.h"
 #include "maker/path_messages.h"
 #include "pricing/contracts.h"
+#include "pricing/svi.h"
+#include "pricing/svi_fit.h"
 #include "protocol/feed_messages.h"
 
 namespace strikeline {

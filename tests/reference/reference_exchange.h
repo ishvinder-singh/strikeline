@@ -11,7 +11,6 @@
 #include "base/time.h"
 #include "base/types.h"
 #include "exchange/exchange_config.h"
-#include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 
 namespace strikeline {

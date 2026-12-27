@@ -181,7 +181,7 @@ void ResultsObserver::OnMatch(const MatchMade& match) {
     results_.hedge_ticks += distance / TickOf(Product::kFuture) * match.qty;
   }
   if (match.resting_participant != kMaker) return;
-  const Side side = match.incoming_side == Side::kBid ? Side::kAsk : Side::kBid;
+  const Side side = Opposite(match.incoming_side);
   const double edge =
       Edge(side, values_.at(match.instrument), match.price) * match.qty;
   if (match.incoming_participant == kTakers) {

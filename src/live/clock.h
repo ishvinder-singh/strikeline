@@ -32,14 +32,12 @@ class Clock {
     return SystemNow() - start_;
   }
 
-  [[nodiscard]] bool uses_counter() const { return ns_per_tick_ > 0; }
-
  private:
   static TimeNs SystemNow();
 
   TimeNs start_;
-  double ns_per_tick_ = 0;  // 0: ask the system
 #if defined(__x86_64__)
+  double ns_per_tick_ = 0;  // 0: ask the system
   std::uint64_t first_tick_ = 0;
 #endif
 };

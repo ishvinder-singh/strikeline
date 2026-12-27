@@ -6,12 +6,14 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "base/time.h"
 #include "base/types.h"
 #include "journal/journal.h"
 #include "journal/records.h"
+#include "maker/maker_config.h"
 #include "sim/maker_client.h"
 #include "sim/simulator.h"
 #include "world/world_config.h"
@@ -19,7 +21,7 @@
 namespace strikeline {
 namespace {
 
-SimInput Market(const char* policy) {
+SimInput Market(std::string_view policy) {
   SimInput input;
   input.config.maker.vol_source = "true";
   input.config.maker.policy = policy;
@@ -51,8 +53,7 @@ TEST(World, PathIsTheSameForEveryPolicy) {
   };
   std::optional<std::vector<Step>> first_path;
   std::map<std::int64_t, int> trades;
-  for (const char* const policy : {"batch", "worst_first", "delete_requote",
-                                   "reserve_delete", "cost_based"}) {
+  for (const std::string_view policy : kPolicyNames) {
     std::vector<Step> path;
     std::int64_t trade_count = 0;
     for (const Record& record : RecordsOf(Market(policy))) {

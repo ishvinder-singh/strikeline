@@ -2,7 +2,6 @@
 #define STRIKELINE_WORLD_WORLD_CONFIG_H_
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>

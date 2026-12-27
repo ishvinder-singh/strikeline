@@ -18,7 +18,6 @@ enum class PacketError : std::uint8_t {
   kBadMessage,  // unknown type, wrong size or side, or not allowed in this kind
   kDoesNotFill,  // the messages end before or after the packet
 };
-inline constexpr std::size_t kPacketErrorCount = 6;
 
 // Accepts any bytes. Says nothing about instruments, prices and quantities.
 [[nodiscard]] PacketError CheckPacket(std::span<const std::byte> packet);

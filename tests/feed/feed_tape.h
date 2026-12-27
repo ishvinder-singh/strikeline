@@ -15,6 +15,7 @@
 #include "exchange/exchange_sink.h"
 #include "journal/records.h"
 #include "protocol/feed_messages.h"
+#include "protocol/order_messages.h"
 
 namespace strikeline {
 

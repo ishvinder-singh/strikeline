@@ -41,7 +41,7 @@ struct QuotePlan {
 // spend a message, and in which order.
 class Quoter {
  public:
-  Quoter(const MakerConfig& config, std::size_t max_entries,
+  Quoter(const MakerConfig& config, const ExchangeRules& rules,
          const Contracts& contracts);
 
   struct Situation {

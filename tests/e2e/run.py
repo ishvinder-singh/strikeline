@@ -365,15 +365,21 @@ def world_restart(run, network):
     check(numbers == sorted(set(numbers)), "the exchange has used the number of a message twice")
 
 
-def check_return(run):
-    """The market maker went offline as soon as the world ended, and quoted again within 5 s after its return."""
-    [records] = run.journals("maker")
+def time_offline(records):
+    """The seconds between the first time that the market maker lost the exchange and its next quotes."""
     states = [(record.time, record.fields["state"]) for record in records if record.name == "MakerStateChange"]
     offline = next(time for time, state in states[1:] if state == OFFLINE)
     back = next((time for time, state in states if time > offline and state == QUOTING), None)
     check(back is not None, "it does not quote again")
     away = (back - offline) / 1e9
     print(f"    offline for {away:.2f} s")
+    return away
+
+
+def check_return(run):
+    """The market maker went offline as soon as the world ended, and quoted again within 5 s after its return."""
+    [records] = run.journals("maker")
+    away = time_offline(records)
     check(PAUSE - 0.2 < away < PAUSE + 5, "it noticed the end or the return of the world too late")
     silent = {record.fields["channel"] for record in records if record.name == "SilenceStarted"}
     check(silent == {1, 2}, "the hot path or the fit path has not noticed that its feed was silent")
@@ -479,12 +485,7 @@ def network_outage(run, network):
     stop(maker)
     stop(world)
     [records] = run.journals("maker")
-    states = [(record.time, record.fields["state"]) for record in records if record.name == "MakerStateChange"]
-    offline = next(time for time, state in states[1:] if state == OFFLINE)
-    back = next((time for time, state in states if time > offline and state == QUOTING), None)
-    check(back is not None, "it does not quote again")
-    away = (back - offline) / 1e9
-    print(f"    offline for {away:.2f} s")
+    away = time_offline(records)
     # It takes 3 s to notice that the exchange is silent. An attempt to connect may wait for 1 s.
     check(outage - 4 < away < outage - 3 + 1.5, "it came back too late")
     run.verify()

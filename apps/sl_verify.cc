@@ -1,9 +1,7 @@
 // Checks the files of a live run against each other, and gives the market
 // maker's input to a new one.
 
-#include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <iostream>
 #include <span>
 #include <string>
@@ -173,11 +171,5 @@ int Main(std::span<char* const> arguments) {
 }  // namespace strikeline
 
 int main(int argc, char** argv) {
-  try {
-    return strikeline::Main(
-        std::span(argv, static_cast<std::size_t>(argc)).subspan(1));
-  } catch (const std::exception& error) {
-    std::cerr << error.what() << "\n";
-    return 2;
-  }
+  return strikeline::RunProgram(argc, argv, strikeline::Main);
 }

@@ -1,7 +1,6 @@
 #ifndef STRIKELINE_EXCHANGE_SLIDING_WINDOW_H_
 #define STRIKELINE_EXCHANGE_SLIDING_WINDOW_H_
 
-#include <cstddef>
 #include <cstdint>
 
 #include "base/fixed_queue.h"

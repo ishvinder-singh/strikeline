@@ -3,8 +3,6 @@
 #include <atomic>
 #include <csignal>
 #include <cstddef>
-#include <cstdio>
-#include <exception>
 #include <span>
 #include <string>
 #include <string_view>
@@ -42,16 +40,6 @@ const std::atomic<bool>& StopOnSignals() {
   for (const int signal : {SIGINT, SIGTERM})
     std::signal(signal, [](int) { stop.store(true); });
   return stop;
-}
-
-int RunProgram(int argc, char** argv, int (*main)(std::span<char* const>)) {
-  try {
-    return main(std::span(argv, static_cast<std::size_t>(argc)).subspan(1));
-  } catch (const std::exception& error) {
-    std::fputs(error.what(), stderr);
-    std::fputs("\n", stderr);
-    return 2;
-  }
 }
 
 }  // namespace strikeline

@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <exception>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -213,12 +211,5 @@ int Main(std::span<char* const> arguments) {
 }  // namespace strikeline
 
 int main(int argc, char** argv) {
-  try {
-    return strikeline::Main(
-        std::span(argv, static_cast<std::size_t>(argc)).subspan(1));
-  } catch (const std::exception& error) {
-    std::fputs(error.what(), stderr);
-    std::fputs("\n", stderr);
-    return 2;
-  }
+  return strikeline::RunProgram(argc, argv, strikeline::Main);
 }

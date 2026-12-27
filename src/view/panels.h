@@ -1,6 +1,7 @@
 #ifndef STRIKELINE_VIEW_PANELS_H_
 #define STRIKELINE_VIEW_PANELS_H_
 
+#include "pricing/contracts.h"
 #include "view/playback.h"
 #include "view/setup.h"
 #include "view/view_state.h"

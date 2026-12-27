@@ -49,16 +49,17 @@ Recorder::Recorder(const Options& options, std::vector<JournalRing*> journals)
   thread_ = std::thread([this] { Run(); });
 }
 
-Recorder::~Recorder() {
-  is_finishing_.store(true, std::memory_order_release);
-  if (thread_.joinable()) thread_.join();
-}
+Recorder::~Recorder() { Stop(); }
 
 void Recorder::Finish() {
+  Stop();
+  if (error_) std::rethrow_exception(error_);
+}
+
+void Recorder::Stop() {
   // Pairs with the acquire in Run: it sees all that is in the rings now.
   is_finishing_.store(true, std::memory_order_release);
   if (thread_.joinable()) thread_.join();
-  if (error_) std::rethrow_exception(error_);
 }
 
 void Recorder::Run() {

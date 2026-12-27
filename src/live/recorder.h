@@ -6,8 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -83,6 +81,7 @@ class Recorder {
     Ring<WireCell>* ring;
   };
 
+  void Stop();
   void Run();
   // Returns whether there was anything.
   bool WriteWhatIsThere();

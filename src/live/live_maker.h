@@ -24,6 +24,7 @@
 #include "maker/path_messages.h"
 #include "pricing/contracts.h"
 #include "pricing/vol_surface.h"
+#include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
 #include "protocol/wire.h"
 
