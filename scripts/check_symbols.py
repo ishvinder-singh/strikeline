@@ -10,6 +10,7 @@ import sys
 ALLOWED = re.compile(
     r"mem(cpy|move|set|cmp|chr)|bcmp|bzero|sqrt|floor|ceil|trunc|abort|strlen"
     r"|__mem(cpy|move|set)_chk|__stack_chk_(fail|guard)"  # added by compilers that harden code
+    r"|__chkstk_darwin"  # Apple Clang: makes room for more than 4 KB of local variables
     r"|__cxa_\w+|_Unwind_Resume|__gxx_personality_v0|__clang_call_terminate"
 )
 # The C++ standard library is allowed, except for these parts.
