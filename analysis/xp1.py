@@ -52,12 +52,20 @@ def run_cell(cell, seeds, duration, more=None):
 
 
 def describe(runs):
-    """The sources of the captured edge, because a market maker that never quotes loses nothing."""
+    """The sources of the captured edge, as cells of a table: a market maker that never quotes loses nothing."""
     seconds = sum(run["duration"] for run in runs) / 1e9
     earned = sum(run["ordinary_edge"] for run in runs) / seconds
     lost = -sum(run["sniper_edge"] for run in runs) / seconds
     hedging = FUTURE_TICK * sum(run["hedge_ticks"] for run in runs) / seconds
-    return earned, lost, hedging, *shares(runs)
+    live, stale = shares(runs)
+    return f"{earned:,.0f} | {lost:,.0f} | {hedging:,.0f} | {live:.1%} | {stale:.3%}"
+
+
+def best(edges):
+    """The policy with the highest mean, and every other one that may be equal to it. `edges` are those of each."""
+    first = max(edges, key=lambda policy: np.mean(edges[policy]))
+    # Its lead over itself is 0.
+    return [policy for policy in edges if interval(np.subtract(edges[first], edges[policy]))[0] <= 0]
 
 
 def report(cells):
@@ -74,17 +82,10 @@ def report(cells):
     for row, market in enumerate(markets):
         edges = {policy: [captured_edge(run) for run in cells[(*market, policy)]] for policy in POLICIES}
         means[row] = [np.mean(edges[policy]) for policy in POLICIES]
-        best = POLICIES[np.argmax(means[row])]
-        leads = {policy: interval(np.subtract(edges[best], edges[policy])) for policy in POLICIES}
-        # The best one's lead over itself is 0.
-        name = ", ".join(policy for policy in POLICIES if leads[policy][0] <= 0)
         columns = " | ".join(str(part) for part in market)
-        lines.append(f"| {columns} | " + " | ".join(f"{mean:,.0f}" for mean in means[row]) + f" | {name} |")
-        for policy in POLICIES:
-            earned, lost, hedging, live, stale = describe(cells[(*market, policy)])
-            details.append(
-                f"| {columns} | {policy} | {earned:,.0f} | {lost:,.0f} | {hedging:,.0f} | {live:.1%} | {stale:.3%} |"
-            )
+        numbers = " | ".join(f"{mean:,.0f}" for mean in means[row])
+        lines.append(f"| {columns} | {numbers} | {', '.join(best(edges))} |")
+        details += [f"| {columns} | {policy} | {describe(cells[(*market, policy)])} |" for policy in POLICIES]
     return markets, means, lines, details
 
 

@@ -23,7 +23,7 @@ import sys
 
 import numpy as np
 from experiment import RESULTS, build, captured_edge, in_parallel, interval, write_csv
-from xp1 import DEFERRALS, LATENCIES, LIMITS, POLICIES, SNIPER_LIMITS, report, run_cell
+from xp1 import DEFERRALS, LATENCIES, LIMITS, POLICIES, SNIPER_LIMITS, best, report, run_cell
 from xp6 import costs
 
 
@@ -38,26 +38,22 @@ def usual_cells():
     return cells
 
 
-def best(cells, market):
-    """The policy with the highest mean, and all that may be equal to it."""
-    edges = {policy: [captured_edge(run) for run in cells[(*market, policy)]] for policy in POLICIES}
-    first = max(POLICIES, key=lambda policy: np.mean(edges[policy]))
-    return {policy for policy in POLICIES if interval(np.subtract(edges[first], edges[policy]))[0] <= 0}
-
-
 def changes(cells, usual):
     lines = [
         "| Limit | Sniper limit | Latency | Deferral | " + " | ".join(POLICIES) + " | Best before |",
         "|---:|---:|---:|---:|" + "---:|" * len(POLICIES) + "---|",
     ]
     for market in itertools.product(LIMITS, SNIPER_LIMITS, LATENCIES, DEFERRALS):
+        now, before = (
+            {policy: [captured_edge(run) for run in runs[(*market, policy)]] for policy in POLICIES}
+            for runs in (cells, usual)
+        )
         columns = [*market]
         for policy in POLICIES:
-            now, before = ([captured_edge(run) for run in runs[(*market, policy)]] for runs in (cells, usual))
-            low, high = interval(np.subtract(now, before))
-            columns.append(f"{np.mean(now) - np.mean(before):+,.0f} ({low:+,.0f} to {high:+,.0f})")
-        old = best(usual, market)
-        columns.append(", ".join(sorted(old)) + ("" if old & best(cells, market) else ", no longer"))
+            low, high = interval(np.subtract(now[policy], before[policy]))
+            columns.append(f"{np.mean(now[policy]) - np.mean(before[policy]):+,.0f} ({low:+,.0f} to {high:+,.0f})")
+        old = best(before)
+        columns.append(", ".join(sorted(old)) + ("" if set(old) & set(best(now)) else ", no longer"))
         lines.append("| " + " | ".join(map(str, columns)) + " |")
     return lines
 

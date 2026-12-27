@@ -19,7 +19,7 @@ import sys
 
 import numpy as np
 from experiment import RESULTS, build, captured_edge, in_parallel, interval, simulate, write_csv
-from xp1 import KEPT, LIMITS, POLICIES, SNIPER_LIMITS, describe
+from xp1 import KEPT, LIMITS, POLICIES, SNIPER_LIMITS, best, describe
 
 HIT_RATES = [0.25, 0.5, 1]
 PACE_SHARES = [0, 0.5, 0.8]
@@ -71,9 +71,8 @@ def compare_moves(cells):
     ]
     for market, size, rate in itertools.product(MARKETS, MOVE_SIZES, MOVE_RATES):
         found = {policy: edges(cells[cell(market, policy, move_size=size, move_rate=rate)]) for policy in POLICIES}
-        best = max(POLICIES, key=lambda policy: np.mean(found[policy]))
-        equal = [policy for policy in POLICIES if interval(np.subtract(found[best], found[policy]))[0] <= 0]
-        columns = [*market, size, rate, *(f"{np.mean(found[policy]):,.0f}" for policy in POLICIES), ", ".join(equal)]
+        means = [f"{np.mean(found[policy]):,.0f}" for policy in POLICIES]
+        columns = [*market, size, rate, *means, ", ".join(best(found))]
         lines.append("| " + " | ".join(map(str, columns)) + " |")
     return lines
 
@@ -84,9 +83,8 @@ def explain(cells):
         "|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for key, runs in cells.items():
-        earned, lost, hedging, live, stale = describe(runs)
         columns = " | ".join(map(str, key))
-        lines.append(f"| {columns} | {earned:,.0f} | {lost:,.0f} | {hedging:,.0f} | {live:.1%} | {stale:.3%} |")
+        lines.append(f"| {columns} | {describe(runs)} |")
     return lines
 
 

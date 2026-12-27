@@ -74,11 +74,7 @@ def report(cells):
         lines.append(
             f"| {columns} | {np.mean(first):,.0f} | {np.mean(second):,.0f} | {lead:+,.0f} ({low:+,.0f} to {high:+,.0f}) |"
         )
-        for policy in POLICIES:
-            earned, lost, hedging, live, stale = describe(cells[(*market, policy)])
-            details.append(
-                f"| {columns} | {policy} | {earned:,.0f} | {lost:,.0f} | {hedging:,.0f} | {live:.1%} | {stale:.3%} |"
-            )
+        details += [f"| {columns} | {policy} | {describe(cells[(*market, policy)])} |" for policy in POLICIES]
     return lines, details
 
 
