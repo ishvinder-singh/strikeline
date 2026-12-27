@@ -79,7 +79,7 @@ def run(build, directory, options, seed):
 
 def measure(world, maker):
     """All durations in nanoseconds."""
-    sent, handled, lateness = {}, {}, []
+    sent, handled, lateness, moves = {}, {}, [], []
     losses = {}
     for record in world:
         fields = record.fields
@@ -88,22 +88,24 @@ def measure(world, maker):
             lateness.append(fields["sending"] - fields["due"])
         elif record.name == "RequestHandled" and fields["participant"] == MAKER:
             handled[fields["seq"]] = record.time
+        elif record.name == "FutureMove":
+            moves.append(record.time)
         elif record.name == "Losses":
             losses["world"] = fields
     # "outside" is the part of the round trip that the market maker does not see: both kernels and the network.
     samples = {name: [] for name in ("priced", "first_sent", "reaction", "round_trip", "outside")}
-    messages = unprotected = 0
+    reactions = []  # when the exchange sent the packet
+    messages = 0
     for record in maker:
         fields = record.fields
         if record.name == "ReactionTiming":
+            reactions.append(sent[fields["packet"]])
             samples["priced"].append(fields["priced"])
             samples["first_sent"].append(fields["first_sent"])
             samples["reaction"].append(fields["last_sent"])
             samples["round_trip"].append(handled[fields["last_request"]] - sent[fields["packet"]])
             samples["outside"].append(samples["round_trip"][-1] - fields["last_sent"])
             messages += fields["messages"]
-        elif record.name == "PolicyRun":
-            unprotected += fields["urgent"] > 0 and fields["messages"] == 0
         elif record.name == "Losses":
             losses["maker"] = fields
         elif record.name == "FeedReceived":
@@ -116,7 +118,8 @@ def measure(world, maker):
         "lateness": percentiles(lateness),
         "reactions": len(samples["reaction"]),
         "protective_messages": messages,
-        "unprotected_moves": unprotected,
+        # Between the first reaction and the last one. Each move sends one packet and makes quotes lose money.
+        "unprotected_moves": sum(reactions[0] < time <= reactions[-1] for time in moves) + 1 - len(reactions),
         "losses": losses,
         "afxdp_mode": afxdp_mode,
     }, samples
