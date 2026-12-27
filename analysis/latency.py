@@ -198,7 +198,7 @@ def main():
 
 
 def measure_runs(options):
-    runs, together = [], {}
+    runs, together = [], {}  # together: only of the runs that are valid
     for seed in range(1, options.runs + 1):
         with tempfile.TemporaryDirectory() as directory:
             world, maker = run(options.build, Path(directory), options, seed)
@@ -206,8 +206,9 @@ def measure_runs(options):
         afxdp_mode = result.pop("afxdp_mode")
         result["valid"] = result["lateness"]["99"] <= LATEST_SEND
         runs.append(result)
-        for name, values in samples.items():
-            together.setdefault(name, []).extend(values)
+        if result["valid"]:
+            for name, values in samples.items():
+                together.setdefault(name, []).extend(values)
         print(f"run {seed}: valid {result['valid']}, lateness p99 {result['lateness']['99']} ns,",
               f"reaction {result['reaction']}, round trip {result['round_trip']},",
               f"unprotected {result['unprotected_moves']}")  # fmt: skip
@@ -215,7 +216,7 @@ def measure_runs(options):
     return {
         "context": origin | context(options.build, options),
         "all_runs": {name: percentiles(values) for name, values in together.items()},
-        "protective_messages": sum(result["protective_messages"] for result in runs),
+        "protective_messages": sum(result["protective_messages"] for result in runs if result["valid"]),
         "runs": runs,
     }
 
