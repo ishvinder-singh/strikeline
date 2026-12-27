@@ -12,7 +12,7 @@ number of messages, and how fast a C++ system can do it.
 The viewer, 3.12 s into a simulated run. The future has just risen. A sniper has bought at one of the old prices (white),
 other quotes are stale too (orange), and a message that replaces those of eight options is under way (green).
 
-**Status:** under construction. Done so far:
+The parts:
 
 - The base library. Its maths functions and random numbers gave the same bits on every platform tested (macOS, Linux on
   two CPU types, WebAssembly).
@@ -40,14 +40,15 @@ other quotes are stale too (orange), and a message that replaces those of eight 
 
 [docs/design.md](docs/design.md) explains how the parts work together, and why.
 
-**Still missing:** a measurement of AF_XDP.
-
 ## Results
 
 The live market maker reacts within 19.4 µs (median, p99 25.9 µs) on a laptop, with order entry over kernel TCP. That is the
 time from the packet with a new price until the last message has left that replaces a quote which loses money, with 198
 options. Before the optimisations it needed 48.1 µs. [What each step
 gained](docs/results.md#how-fast-does-the-live-market-maker-react)
+
+Receiving the future's market data with AF_XDP made no measurable difference over a virtual cable, where the kernel
+still copies each packet. [The measurement](docs/results.md#does-it-help-to-receive-the-market-data-around-the-kernel)
 
 All other results are from the simulator, with 20 seeds of 60 s for each point. The price moves are random numbers and amount to a
 volatility of 95% per year, so this is a turbulent market. How long the market maker needs to react is an assumption
