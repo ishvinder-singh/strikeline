@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <vector>
@@ -163,6 +164,32 @@ TEST(Quoter, LosingQuotesDoNotWaitForOthers) {
     }
   }
   EXPECT_GE(seen.size(), 3u);
+}
+
+// It loses money, but cannot change before the exchange answers.
+TEST(Quoter, AStuckQuoteDoesNotDelayTheOthers) {
+  SimConfig config = QuietFeed();
+  config.world.throttle_limit = 1'000;
+  Pit pit(config);
+  pit.Start();
+  pit.HoldRequests();
+  pit.Advance(kMillisecond);
+  // The ask of option 1 now needs one change more than the other quotes.
+  pit.Trade(1, Side::kBid, 10);
+  for (const int move : {-100, 200, 150}) {
+    pit.Advance(kMillisecond);
+    pit.MoveFuture(move);
+  }
+  pit.Advance(kMillisecond);
+  pit.TakeBatches();
+  pit.MoveFuture(150);
+  const auto last = std::ranges::find(pit.records() | std::views::reverse,
+                                      RecordType::kPolicyRun, &Record::type);
+  const auto run = BodyOf<PolicyRun>(*last);
+  EXPECT_EQ(run.urgent, 5u);
+  EXPECT_EQ(run.messages, 3u);
+  // Two messages replace the four that can change.
+  EXPECT_THAT(pit.TakeBatches(), ElementsAre(1, 1, 1));
 }
 
 TEST(Quoter, WaitsForTheWholeWindowAndNoLonger) {
