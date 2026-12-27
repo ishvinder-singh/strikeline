@@ -188,6 +188,7 @@ Result RunSeed(SimInput input, std::int64_t seed) {
   Result result;
   input.config.world.seed = seed;
   DrawSettings(static_cast<std::uint64_t>(seed), input.config);
+  input.config.faults_file.clear();  // The seed draws them instead.
   AddDrawnFaults(input);
   for (const Fault& fault : input.faults) {
     const int number = static_cast<int>(fault.type) + 1;
@@ -243,9 +244,9 @@ int Main(std::span<char* const> words) {
   for (const auto& [seed, violation] : violations) {
     std::cout << "seed " << seed << ": " << violation << "\n  sl_sim "
               << arguments[0]
-              << " --draw --set world.duration=20s --set sim.profile="
-              << arguments[1] << " --seeds " << seed << "-" << seed
-              << " --shrink\n";
+              << " --draw --set world.duration=20s --set sim.faults_file="
+              << " --set sim.profile=" << arguments[1] << " --seeds " << seed
+              << "-" << seed << " --shrink\n";
   }
   std::cout << violations.size() << " of " << seeds.last - seeds.first + 1
             << " runs failed\n";

@@ -27,6 +27,10 @@ enum class Policy : std::uint8_t {
 inline constexpr std::array<std::string_view, 5> kPolicyNames = {
     "batch", "worst_first", "delete_requote", "reserve_delete", "cost_based"};
 
+// What the maker does with its quotes while the feed has a gap.
+inline constexpr std::array<std::string_view, 3> kGapActionNames = {
+    "keep", "widen", "delete"};
+
 // A fit needs at least so many options of an expiry.
 inline constexpr std::size_t kFewestFitOptions = 5;
 

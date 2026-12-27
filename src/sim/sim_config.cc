@@ -1,7 +1,6 @@
 #include "sim/sim_config.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -47,11 +46,10 @@ void DrawSettings(std::uint64_t seed, SimConfig& sim) {
   const auto draw = [&random](std::int64_t low, std::int64_t high) {
     return low + random.Index(high - low + 1);
   };
-  constexpr std::array kGapActions = {"keep", "widen", "delete"};
   WorldConfig& world = sim.world;
   MakerConfig& maker = sim.maker;
   maker.policy = kPolicyNames.at(static_cast<std::size_t>(draw(0, 4)));
-  maker.gap_action = kGapActions.at(static_cast<std::size_t>(draw(0, 2)));
+  maker.gap_action = kGapActionNames.at(static_cast<std::size_t>(draw(0, 2)));
   maker.max_position = draw(10, 100);
   world.move_rate *= static_cast<double>(draw(1, 20)) / 10;
   world.max_quote_entries = draw(10, 64);

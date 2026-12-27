@@ -47,7 +47,7 @@ void AddMakerKeys(Config& config, MakerConfig& maker) {
                  kLarge);
 
   config.AddChoice(kMaker, "gap_action", &maker.gap_action,
-                   {"keep", "widen", "delete"});
+                   {kGapActionNames.begin(), kGapActionNames.end()});
   config.AddTime(kMaker, "gap_grace", &maker.gap_grace, 0, kSecond);
   config.AddInteger(kMaker, "silence_limit", &maker.silence_limit, 2, 1'000);
   config.AddInteger(kMaker, "max_future_spread", &maker.max_future_spread, 1,
