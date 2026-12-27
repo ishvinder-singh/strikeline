@@ -59,7 +59,8 @@ enum class KillReason : std::uint8_t {
 // does goes to a sink with these functions:
 //
 //   void Send(std::span<const std::byte> message);  one message to the exchange
-//   void SendNow();  the messages so far must not wait for later ones
+//   void SendNow();  the messages so far must not wait for later ones. Also at
+//                    the end of each event
 //   void CloseConnection();
 //   bool SendOwnOrders(const OwnOrders& orders);  to FitPath; false: no room
 //   void LoseOwnOrders();  to FitPath: until the next SendOwnOrders, this
@@ -178,7 +179,7 @@ class HotPath {
   template <class Sink>
   void SendPlan(TimeNs now, const QuotePlan& plan, Sink& sink);
   template <class Sink>
-  // The first `urgent` entries replace quotes that lose money.
+  // The first `urgent` entries must not wait for the others.
   void SendQuotes(TimeNs now, std::span<const QuoteEntry> entries,
                   std::size_t urgent, Sink& sink);
   template <class Sink>
@@ -365,6 +366,7 @@ void HotPath::Continue(TimeNs now, Sink& sink) {
     if (kill_reason_)
       Write(now, KillSwitch{static_cast<std::uint32_t>(*kill_reason_)}, sink);
   }
+  sink.SendNow();
 }
 
 // Until it is accepted, whatever else happens and without regard to the limit.
@@ -504,7 +506,7 @@ void HotPath::SendPlan(TimeNs now, const QuotePlan& plan, Sink& sink) {
   if (plan.deletes_all) {
     SendDeleteAll(now, sink);
   } else {
-    SendQuotes(now, plan.entries, plan.urgent, sink);
+    SendQuotes(now, plan.entries, plan.urgent_entries, sink);
   }
   policy_is_due_ = false;
   policy_wake_ = plan.next_retry;

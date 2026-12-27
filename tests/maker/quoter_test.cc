@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/time.h"
@@ -194,6 +195,36 @@ TEST(Quoter, PolicyTable) {
   EXPECT_EQ(Describe(desk.Plan()),
             "1 940/1060, 2 940/1060 | 3 940/1060, 4 940/1060 | "
             "5 940/1060, 6 940/1060");
+}
+
+// Only these must leave before the others.
+TEST(Quoter, SaysWhichEntriesAreUrgent) {
+  const auto urgent = [](const char* policy) {
+    Desk desk(ConfigOf(policy));
+    desk.RestAll();
+    // Option 1 has no room for another change until the exchange answers.
+    const std::array same = {QuoteEntry{.instrument = 1,
+                                        .sides = kBoth,
+                                        .bid_price = Price(940),
+                                        .bid_qty = 10,
+                                        .ask_price = Price(1'060),
+                                        .ask_qty = 10}};
+    for (std::size_t i = 0; i < OrderState::kMaxQuoteChanges; ++i)
+      desk.orders.OnMassQuoteSent(++desk.sent, same);
+    desk.SetValue(1, 900);
+    desk.SetValue(2, 1'030);
+    desk.SetValue(3, 1'100);
+    desk.SetValue(4, 1'030);
+    const QuotePlan plan = desk.Plan();
+    EXPECT_EQ(plan.urgent, 2u);
+    return std::pair(Describe(plan), plan.urgent_entries);
+  };
+  EXPECT_EQ(urgent("worst_first"),
+            std::pair(std::string("3 1040/1160, 2 970/1090 | 4 970/1090"),
+                      std::size_t{1}));
+  EXPECT_EQ(urgent("batch"),
+            std::pair(std::string("2 970/1090, 3 1040/1160 | 4 970/1090"),
+                      std::size_t{2}));
 }
 
 TEST(Quoter, EmptySidesFirstThenTheFurthestFromTheirTarget) {

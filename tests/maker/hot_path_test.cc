@@ -154,9 +154,9 @@ TEST(Quoter, LosingQuotesDoNotWaitForOthers) {
       seen.insert(run.urgent);
       // Two options per message.
       if (run.urgent <= 2) {
-        EXPECT_THAT(batches, ElementsAre(1)) << run.urgent;
+        EXPECT_THAT(batches, ElementsAre(1, 2)) << run.urgent;
       } else if (run.urgent <= 4) {
-        EXPECT_THAT(batches, ElementsAre(1, 1)) << run.urgent;
+        EXPECT_THAT(batches, ElementsAre(1, 1, 1)) << run.urgent;
       } else {
         EXPECT_THAT(batches, ElementsAre(1, 2)) << run.urgent;
       }

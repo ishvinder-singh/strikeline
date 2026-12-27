@@ -1,5 +1,7 @@
 #include "tests/maker/pit.h"
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -152,6 +154,7 @@ void Pit::ReleaseRequests() {
 
 void Pit::Deliver() {
   while (true) {
+    EXPECT_EQ(unsent_, 0) << "a message waits for the next event";
     const bool has_request = !requests_.empty() && !holds_requests_;
     if (!packets_.empty()) {
       const Packet packet = std::move(packets_.front());

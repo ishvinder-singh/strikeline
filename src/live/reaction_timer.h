@@ -37,7 +37,8 @@ class ReactionTimer {
       timing_.priced = Since(time);
     } else if (record.type == RecordType::kPolicyRun) {
       const auto run = BodyOf<PolicyRun>(record);
-      // The quotes that lose money come first.
+      // The quotes that lose money come first. If some of them cannot change
+      // now, this also counts messages that only improve quotes.
       const std::uint32_t needed =
           run.deletes_all != 0
               ? 1

@@ -106,10 +106,7 @@ class Pit final : public ExchangeSink {
   };
   std::vector<Sent> TakeSent();
   // How many messages each SendNow() has sent since the last call.
-  std::vector<int> TakeBatches() {
-    unsent_ = 0;
-    return std::exchange(batches_, {});
-  }
+  std::vector<int> TakeBatches() { return std::exchange(batches_, {}); }
   [[nodiscard]] int CountSent(MessageType type) const;
 
   [[nodiscard]] const HotPath& maker() const { return *maker_; }
@@ -150,6 +147,7 @@ class Pit final : public ExchangeSink {
     explicit MakerSink(Pit& pit) : pit_(pit) {}
     void Send(std::span<const std::byte> message);
     void SendNow() {
+      if (pit_.unsent_ == 0) return;
       pit_.batches_.push_back(pit_.unsent_);
       pit_.unsent_ = 0;
     }

@@ -32,6 +32,9 @@ struct QuotePlan {
   TimeNs next_retry = kNever;
   // Instruments with a quote that loses money at the current value.
   std::uint32_t urgent = 0;
+  // Up to the last entry that replaces such a quote. Fewer than `urgent` if
+  // some of them cannot change now.
+  std::size_t urgent_entries = 0;
 };
 
 // Decides on the quotes: what they should be, which of them differ enough to

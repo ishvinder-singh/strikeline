@@ -231,6 +231,8 @@ void Quoter::Take(const Situation& situation, std::uint32_t reserve,
       break;
     }
     entries_.push_back(change.entry);
+    if (change.reason == Reason::kLosesMoney)
+      plan_.urgent_entries = entries_.size();
   }
   plan_.entries = entries_;
 }

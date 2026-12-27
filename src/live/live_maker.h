@@ -96,8 +96,8 @@ class LiveMaker {
   TimeNs last_attempt_ = 0;
   ReactionTimer timer_;
   std::array<std::byte, 4'096> buffer_{};
-  // Messages wait here until SendNow() or the end of the event, because one
-  // system call for several takes less time than one for each.
+  // Messages wait here until SendNow(), because one system call for several
+  // takes less time than one for each.
   std::array<std::byte, 32 * kMaxMessageBytes> outgoing_{};
   std::size_t outgoing_size_ = 0;
   LoggedHotPath hot_path_;
@@ -145,7 +145,6 @@ void LiveMaker<Receiver>::ReceiveFeed() {
           const TimeNs now = clock_.Now();
           timer_.OnPacket(now);
           hot_path_.OnFeedPacket(now, stream, packet, *this);
-          SendNow();
           if (const auto timing = timer_.Finish())
             journal_.Write(MakeRecord(now, Actor::kHotPath, *timing));
           FinishEvent(now);
@@ -196,12 +195,10 @@ void LiveMaker<Receiver>::KeepConnected(TimeNs now) {
 
 template <class Receiver>
 void LiveMaker<Receiver>::FinishEvent(TimeNs now) {
-  SendNow();
   while (must_close_) {
     must_close_ = false;
     connection_.Close();
     hot_path_.OnDisconnected(now, *this);
-    SendNow();
   }
 }
 
