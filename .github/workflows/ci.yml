@@ -23,6 +23,9 @@ jobs:
         machine: [ubuntu-24.04, ubuntu-24.04-arm]
         compiler: [g++-14, clang++-18]
         preset: [release, asan]
+        include:
+          # The build whose latency is measured.
+          - { machine: ubuntu-24.04, compiler: g++-14, preset: latency }
     runs-on: ${{ matrix.machine }}
     steps:
       - uses: actions/checkout@v5
