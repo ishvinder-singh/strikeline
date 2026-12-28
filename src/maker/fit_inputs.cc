@@ -46,7 +46,7 @@ void FitInputs::Read(const OrderBook& book, OwnOrderSet& own, OrderId settled) {
       return;
     }
     // The best price comes first.
-    Best& best = best_[order.instrument - std::size_t{1}];
+    Best& best = best_[IndexOf(order.instrument)];
     Price& price = order.side == Side::kBid ? best.bid : best.ask;
     if (price != Price()) return;
     price = order.price;
@@ -57,7 +57,7 @@ void FitInputs::Read(const OrderBook& book, OwnOrderSet& own, OrderId settled) {
 }
 
 std::optional<double> FitInputs::Middle(InstrumentId option) const {
-  const Best& best = best_[option - std::size_t{1}];
+  const Best& best = best_[IndexOf(option)];
   if (best.bid == Price() || best.ask == Price()) return std::nullopt;
   const double bid = best.bid.units();
   const double ask = best.ask.units();

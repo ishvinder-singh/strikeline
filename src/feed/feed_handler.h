@@ -109,7 +109,7 @@ class FeedHandler {
   // Applies the packet `next_seq_`.
   void Apply(std::span<const std::byte> packet);
   // Applies the buffered packets that come next, and updates the state.
-  FeedUpdate CatchUp();
+  void CatchUp();
   void ForgetBook();
 
   FeedHandlerConfig config_;

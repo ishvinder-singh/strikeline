@@ -28,7 +28,6 @@ HotPath::HotPath(const MakerConfig& config, const ExchangeRules& rules,
       rules_(rules),
       contracts_(contracts),
       feed_({.channel = Product::kFuture,
-             .option_count = contracts.option_count(),
              .silence_limit = config.silence_limit * rules.heartbeat_interval},
             now),
       orders_(contracts.option_count()),
@@ -267,7 +266,7 @@ bool HotPath::OnFill(TimeNs now, const Fill& message) {
   MeasureRisk();
   const bool is_resent = (message.header.flags & kResent) != 0;
   if (is_possible && !is_resent && message.is_quote != 0) {
-    const double value = prices_[message.instrument - std::size_t{1}].value;
+    const double value = prices_[IndexOf(message.instrument)].value;
     const double sign = message.side == Side::kBid ? 1 : -1;
     const double edge = sign * (value - message.price.units()) * message.qty;
     if (edge > 0) edge_rate_.OnTrade(now, edge);

@@ -27,10 +27,6 @@ constexpr int kIndexBits = 10;
 constexpr std::uint64_t kIndexMask = (1 << kIndexBits) - 1;
 static_assert(kMaxOptions <= 1 << kIndexBits);
 
-std::size_t SlotOf(InstrumentId option, Side side) {
-  return 2 * (option - std::size_t{1}) + IndexOf(side);
-}
-
 }  // namespace
 
 Quoter::Quoter(const MakerConfig& config, const ExchangeRules& rules,
@@ -62,7 +58,7 @@ Quoter::Quoter(const MakerConfig& config, const ExchangeRules& rules,
 OrderState::Quote Quoter::Target(const Situation& situation,
                                  InstrumentId option, Side side,
                                  double half_spread) const {
-  const OptionPrice& price = situation.prices[option - std::size_t{1}];
+  const OptionPrice& price = situation.prices[IndexOf(option)];
   if (!situation.limits.Allows(side, price)) return {};
   const std::int64_t position = situation.orders.position(option);
   const std::int64_t room =
@@ -87,7 +83,7 @@ std::optional<Quoter::SideChange> Quoter::FindSideChange(
     const Situation& situation, InstrumentId option, Side side,
     OrderState::Quote target, double edge) {
   const OrderState::Quote latest = situation.orders.Latest(option, side);
-  Rejection& rejection = rejections_[SlotOf(option, side)];
+  Rejection& rejection = rejections_[IndexOf(option, side)];
   if (latest.qty > 0 || target.qty == 0 || target.price != rejection.price)
     rejection.counts = false;
 
@@ -295,15 +291,15 @@ QuotePlan Quoter::PlanWide(Situation situation) {
 // Rejections
 
 void Quoter::OnRejected(TimeNs now, const OrderState::RejectedSide& rejected) {
-  rejections_[SlotOf(rejected.instrument, rejected.side)] = {
+  rejections_[IndexOf(rejected.instrument, rejected.side)] = {
       .price = rejected.price, .until = now + retry_delay_, .counts = true};
 }
 
 void Quoter::ForgetRejection(const QuoteEntry& entry) {
   if ((entry.sides & QuoteEntry::kBidBit) != 0)
-    rejections_[SlotOf(entry.instrument, Side::kBid)].counts = false;
+    rejections_[IndexOf(entry.instrument, Side::kBid)].counts = false;
   if ((entry.sides & QuoteEntry::kAskBit) != 0)
-    rejections_[SlotOf(entry.instrument, Side::kAsk)].counts = false;
+    rejections_[IndexOf(entry.instrument, Side::kAsk)].counts = false;
 }
 
 void Quoter::OnDisconnected() { std::ranges::fill(rejections_, Rejection{}); }

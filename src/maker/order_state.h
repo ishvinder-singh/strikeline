@@ -148,10 +148,10 @@ class OrderState {
   };
 
   [[nodiscard]] const QuoteSide& SideOf(InstrumentId option, Side side) const {
-    return sides_[2 * (option - std::size_t{1}) + IndexOf(side)];
+    return sides_[IndexOf(option, side)];
   }
   [[nodiscard]] QuoteSide& SideOf(InstrumentId option, Side side) {
-    return sides_[2 * (option - std::size_t{1}) + IndexOf(side)];
+    return sides_[IndexOf(option, side)];
   }
   // Whether the exchange may answer this request now. It answers in order.
   [[nodiscard]] bool IsNext(std::uint32_t seq) const {

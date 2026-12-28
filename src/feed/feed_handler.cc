@@ -123,7 +123,8 @@ FeedUpdate FeedHandler::OnIncremental(FeedStream line,
     return {};
   }
   Apply(packet);
-  return CatchUp();
+  CatchUp();
+  return {.book_ready = book_ready()};
 }
 
 void FeedHandler::Buffer(std::uint64_t seq, std::span<const std::byte> packet) {
@@ -160,14 +161,13 @@ void FeedHandler::Apply(std::span<const std::byte> packet) {
   }
 }
 
-FeedUpdate FeedHandler::CatchUp() {
+void FeedHandler::CatchUp() {
   for (;;) {
     const BufferedPacket& next = buffer_[next_seq_ % kMaxBufferedPackets];
     if (next.seq != next_seq_) break;
     Apply(std::span(next.bytes).first(next.size));
   }
   state_ = next_seq_ > highest_seq_ ? FeedState::kInSync : FeedState::kGap;
-  return {.book_ready = state_ == FeedState::kInSync && !in_transaction_};
 }
 
 void FeedHandler::ForgetBook() {
@@ -225,7 +225,8 @@ FeedUpdate FeedHandler::OnSnapshotComplete(std::uint64_t digest) {
   std::swap(book_, snapshot_book_);
   next_seq_ = next_seq;
   in_transaction_ = false;
-  update.book_ready = CatchUp().book_ready;
+  CatchUp();
+  update.book_ready = book_ready();
   update.snapshot_installed = true;
   return update;
 }

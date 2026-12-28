@@ -192,7 +192,7 @@ class HotPath {
 
   // Whether this price is so far from the value that something must be wrong.
   [[nodiscard]] bool IsTooFar(InstrumentId option, Price price) const {
-    return std::abs(prices_[option - std::size_t{1}].value - price.units()) >
+    return std::abs(prices_[IndexOf(option)].value - price.units()) >
            config_.price_collar;
   }
   // Every request but Logon and Heartbeat.
@@ -533,11 +533,10 @@ void HotPath::SendQuotes(TimeNs now, std::span<const QuoteEntry> entries,
         // A side that is not selected or is deleted has the quantity 0.
         if (qty == 0 || !IsTooFar(entry.instrument, price)) continue;
         Write(now,
-              PriceBlocked{
-                  .value = prices_[entry.instrument - std::size_t{1}].value,
-                  .price = price,
-                  .instrument = entry.instrument,
-                  .side = side},
+              PriceBlocked{.value = prices_[IndexOf(entry.instrument)].value,
+                           .price = price,
+                           .instrument = entry.instrument,
+                           .side = side},
               sink);
         Kill(KillReason::kPriceTooFar);
         return;
