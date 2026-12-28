@@ -7,8 +7,7 @@ function(sl_library name)
 endfunction()
 
 sl_library(base SOURCES
-  base/check.cc base/config.cc base/histogram.cc base/math_functions.cc base/random.cc
-  base/text.cc)
+  base/check.cc base/config.cc base/math_functions.cc base/random.cc base/text.cc)
 sl_library(protocol SOURCES protocol/feed_decoder.cc protocol/order_messages.cc LINKS sl_base)
 sl_library(book SOURCES book/order_book.cc LINKS sl_base)
 sl_library(journal SOURCES journal/journal.cc journal/records.cc LINKS sl_base)

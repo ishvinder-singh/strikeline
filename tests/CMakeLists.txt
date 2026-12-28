@@ -20,7 +20,7 @@ function(sl_test name)
 endfunction()
 
 sl_test(base_test LINKS sl_base SOURCES
-  base/config_test.cc base/hash_test.cc base/histogram_test.cc base/math_functions_test.cc base/random_test.cc)
+  base/config_test.cc base/hash_test.cc base/math_functions_test.cc base/random_test.cc)
 if(NOT EMSCRIPTEN)
   find_package(Threads REQUIRED)
   target_sources(base_test PRIVATE base/ring_test.cc)
