@@ -211,14 +211,18 @@ TEST(Verifier, NoticesEveryKindOfError) {
                      })
                   .errors(),
               Contains(HasSubstr("a record of nobody")));
-  EXPECT_THAT(Verify(run,
-                     [](Record& record) {
-                       if (record.type == RecordType::kEpochStarted)
-                         Replace(record, Losses{.records = 1});
-                       return true;
-                     })
-                  .errors(),
-              Contains(HasSubstr("reports losses")));
+  for (const Losses& losses :
+       {Losses{.records = 1}, Losses{.wire_log_entries = 1},
+        Losses{.packets_not_sent = 1}}) {
+    EXPECT_THAT(Verify(run,
+                       [&](Record& record) {
+                         if (record.type == RecordType::kEpochStarted)
+                           Replace(record, losses);
+                         return true;
+                       })
+                    .errors(),
+                Contains(HasSubstr("reports losses")));
+  }
 
   EXPECT_THAT(ErrorsAfter<Audit>(run,
                                  [](Audit& audit) {
@@ -270,6 +274,15 @@ TEST(Verifier, NoticesEveryKindOfError) {
                                               quote.ask_qty > 0;
                                      }),
               Contains(StartsWith("message")));
+  for (const auto price : {&QuoteSent::bid_price, &QuoteSent::ask_price}) {
+    EXPECT_THAT(ErrorsAfter<QuoteSent>(
+                    run,
+                    [&](QuoteSent& quote) {
+                      quote.*price = Price((quote.*price).units() + 1);
+                      return quote.bid_qty > 0 && quote.ask_qty > 0;
+                    }),
+                Contains(StartsWith("message")));
+  }
   EXPECT_THAT(ErrorsAfter<RequestHandled>(
                   run,
                   [](RequestHandled& request) {
@@ -295,7 +308,26 @@ TEST(Verifier, NoticesEveryKindOfError) {
                 static_cast<std::uint8_t>(MessageType::kDeleteAllQuotes);
             return is_quote;
           }),
-      Contains(StartsWith("delete_all")));
+      Contains(HasSubstr("a quote appears")));
+  const auto trade = std::ranges::find_if(run.records, [](const Record& r) {
+    return r.type == RecordType::kMatch &&
+           BodyOf<MatchMade>(r).resting_participant == kMaker;
+  });
+  ASSERT_NE(trade, run.records.end());
+  EXPECT_THAT(Verify(run,
+                     [&](Record& record) {
+                       if (record.actor == trade->actor &&
+                           record.number + 1 == trade->number) {
+                         Replace(record,
+                                 RequestHandled{
+                                     .participant = kMaker,
+                                     .message_type = static_cast<std::uint8_t>(
+                                         MessageType::kDeleteAllQuotes)});
+                       }
+                       return true;
+                     })
+                  .errors(),
+              Contains(HasSubstr("a quote trades")));
   EXPECT_THAT(ErrorsAfter<MatchMade>(run,
                                      [](MatchMade& match) {
                                        match.price =

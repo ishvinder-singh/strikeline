@@ -1,5 +1,6 @@
 #include "sim/maker_invariants.h"
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <cstddef>
@@ -28,6 +29,8 @@
 
 namespace strikeline {
 namespace {
+
+using ::testing::StartsWith;
 
 // The exchange deletes all quotes about once per second. To come back takes
 // five messages, and ten per second are allowed.
@@ -295,6 +298,13 @@ TEST(MakerInvariants, NoticesMessagesThatMakeNoSense) {
   EXPECT_EQ(error_in(MakeMassQuote(2, 0, {{good, good}})),
             "two entries for one option");
   EXPECT_EQ(error_in(MakeMassQuote(2, 0, {})), "wrong number of entries");
+  std::vector<QuoteEntry> entries(
+      static_cast<std::size_t>(SimConfig{}.world.max_quote_entries), good);
+  for (std::size_t i = 0; i < entries.size(); ++i)
+    entries[i].instrument = static_cast<InstrumentId>(i + 1);
+  EXPECT_EQ(error_in(MakeMassQuote(2, 0, entries)), "");
+  entries.push_back(good);
+  EXPECT_EQ(error_in(MakeMassQuote(2, 0, entries)), "wrong number of entries");
   EXPECT_EQ(error_in(MakeMassQuote(3, 0, {{good}})),
             "a message has the number 3, not 2");
   std::vector<std::byte> logon;
@@ -303,6 +313,11 @@ TEST(MakerInvariants, NoticesMessagesThatMakeNoSense) {
   std::vector<std::byte> too_long = MakeMassQuote(2, 0, {{good}});
   too_long.resize(too_long.size() + 8);
   EXPECT_EQ(error_in(too_long), "a message has the wrong length");
+
+  MakerInvariants invariants{SimConfig{}};
+  invariants.OnResponse(std::vector<std::byte>(64, std::byte{0xff}));
+  EXPECT_EQ(invariants.violation().value_or(Violation{}).what,
+            "the exchange sent something else");
 }
 
 TEST(MakerInvariants, NoticesRecordsOfErrors) {
@@ -327,7 +342,7 @@ TEST(MakerInvariants, NoticesRecordsOfErrors) {
             "max_position");
 }
 
-TEST(MakerInvariants, NoticesQuotesThatRestAfterTheirDeletion) {
+TEST(MakerInvariants, NoticesQuotesThatMustNotRest) {
   // Without trades, a checker that has not seen the run knows the positions.
   const SimInput input = ReadScenario(
       SL_SOURCE_DIR "/scenarios/default.ini",
@@ -347,6 +362,22 @@ TEST(MakerInvariants, NoticesQuotesThatRestAfterTheirDeletion) {
   };
   EXPECT_EQ(violation_after(MessageType::kDeleteAllQuotes), "delete_all");
   EXPECT_EQ(violation_after(MessageType::kMassQuote), "");
+
+  // A market maker that has sent nothing, while an answer is on its way or not
+  const MakerClient other(input.config);
+  const auto error_with = [&](bool answer_is_on_its_way) {
+    MakerInvariants invariants(input.config);
+    if (answer_is_on_its_way)
+      invariants.OnResponse(AsBytes(Ack{.header = HeaderFor<Ack>(1, 0)}));
+    invariants.OnRecord(MakeRecord(0, Actor::kHotPath, RequestSent{}));
+    invariants.Check(input.config.world.duration, *other.maker(),
+                     simulator.world().exchange(), true);
+    return invariants.violation().value_or(Violation{}).what;
+  };
+  EXPECT_THAT(error_with(true),
+              StartsWith("the market maker does not know that"));
+  EXPECT_THAT(error_with(false),
+              StartsWith("the market maker believes in 0 contracts"));
 }
 
 }  // namespace
