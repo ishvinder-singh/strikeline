@@ -126,7 +126,7 @@ TEST(Quoter, WakesWhenBudgetReturns) {
     pit.Advance(300 * kMillisecond);
     EXPECT_THAT(pit.TakeSent(), IsEmpty());
     for (InstrumentId option = 1; option <= 6; ++option) {
-      const double value = pit.maker().prices()[option - std::size_t{1}].value;
+      const double value = pit.maker().prices()[IndexOf(option)].value;
       const Order* const bid =
           pit.exchange().FindQuote(kMaker, option, Side::kBid);
       ASSERT_NE(bid, nullptr);

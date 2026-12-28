@@ -105,7 +105,7 @@ class Desk {
     for (int i = 0; i < messages; ++i) budget.OnSend(now);
   }
   void SetValue(InstrumentId option, double value) {
-    prices[option - std::size_t{1}].value = value;
+    prices[IndexOf(option)].value = value;
   }
 
   TimeNs now = 0;
