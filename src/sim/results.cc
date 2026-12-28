@@ -23,7 +23,6 @@
 #include "world/world_config.h"
 
 namespace strikeline {
-namespace {}  // namespace
 
 SviCurve CurveOf(const CurveAccepted& accepted) {
   return {.a = accepted.a,

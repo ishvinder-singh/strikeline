@@ -113,7 +113,7 @@ class RunObserver {
   std::vector<QuoteSent> entries_;  // of the next request
   std::vector<TimeNs> hits_;        // for each side; kNever: none
   std::vector<ViewState::Expiry> expiries_;
-  std::array<FeedObserver, 2> feeds_;
+  std::array<FeedObserver, kProducts.size()> feeds_;
 };
 
 // What the viewer shows for the whole run. All times ascend.
