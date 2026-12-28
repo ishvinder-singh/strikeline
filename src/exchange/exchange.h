@@ -1,6 +1,7 @@
 #ifndef STRIKELINE_EXCHANGE_EXCHANGE_H_
 #define STRIKELINE_EXCHANGE_EXCHANGE_H_
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -98,8 +99,7 @@ class Exchange {
   }
   // The number of the last incremental packet.
   [[nodiscard]] std::uint64_t last_packet(Product channel) const {
-    return channel == Product::kFuture ? future_feed_.seq()
-                                       : options_feed_.seq();
+    return feeds_[IndexOf(channel)].seq();
   }
 
  private:
@@ -203,8 +203,7 @@ class Exchange {
   // For the journal: the running request, and what it has caused so far.
   std::optional<RequestHandled> request_;
   std::vector<Record> records_;
-  FeedPublisher future_feed_;
-  FeedPublisher options_feed_;
+  std::array<FeedPublisher, kProducts.size()> feeds_;
   Matching matching_;
   std::vector<Participant> participants_;
   std::vector<Connection> connections_;

@@ -38,7 +38,7 @@ LiveWorld::LiveWorld(const WorldConfig& config, WorldScript script,
     world_.exchange().Resume(0, static_cast<std::uint16_t>(state.epoch + 1),
                              kMaker, std::move(state.kept));
   }
-  for (const Product channel : {Product::kFuture, Product::kOptions}) {
+  for (const Product channel : kProducts) {
     for (std::size_t stream = 0; stream < kFeedStreamCount; ++stream) {
       const std::uint16_t port =
           PortOf(live, channel, static_cast<FeedStream>(stream));
@@ -134,10 +134,7 @@ void LiveWorld::SendPacket(Product channel, FeedStream stream,
         now_, Actor::kExchange,
         PacketTiming{.seq = header.seq, .due = due_, .sending = clock_.Now()}));
   }
-  const std::size_t index =
-      (channel == Product::kFuture ? 0 : kFeedStreamCount) +
-      static_cast<std::size_t>(stream);
-  if (!senders_[index].Send(packet)) ++packets_not_sent_;
+  if (!senders_[IndexOf(channel, stream)].Send(packet)) ++packets_not_sent_;
 }
 
 }  // namespace strikeline

@@ -35,6 +35,8 @@ inline constexpr std::size_t kMaxOptions = 512;
 // Each product has its own order book and its own feed channel. The values are
 // those of the wire formats.
 enum class Product : std::uint8_t { kFuture = 1, kOptions = 2 };
+inline constexpr std::array<Product, 2> kProducts = {Product::kFuture,
+                                                     Product::kOptions};
 enum class Side : std::uint8_t { kBid = 0, kAsk = 1 };
 inline constexpr std::array<Side, 2> kSides = {Side::kBid, Side::kAsk};
 
@@ -46,8 +48,22 @@ constexpr std::int32_t TickOf(Product product) {
   return product == Product::kFuture ? 50 : 10;
 }
 
+constexpr std::size_t IndexOf(Product product) {
+  return product == Product::kFuture ? 0 : 1;
+}
+
 constexpr std::size_t IndexOf(Side side) {
   return static_cast<std::size_t>(side);
+}
+
+// Among all options.
+constexpr std::size_t IndexOf(InstrumentId option) {
+  return option - std::size_t{1};
+}
+
+// Among the sides of all options.
+constexpr std::size_t IndexOf(InstrumentId option, Side side) {
+  return 2 * IndexOf(option) + IndexOf(side);
 }
 
 constexpr Side Opposite(Side side) {

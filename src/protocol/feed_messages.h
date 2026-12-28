@@ -18,6 +18,11 @@ inline constexpr std::size_t kMaxPacketBytes = 1400;
 enum class FeedStream : std::uint8_t { kLineA, kLineB, kSnapshot };
 inline constexpr std::size_t kFeedStreamCount = 3;
 
+// Among the streams of both channels.
+constexpr std::size_t IndexOf(Product channel, FeedStream stream) {
+  return IndexOf(channel) * kFeedStreamCount + static_cast<std::size_t>(stream);
+}
+
 enum class PacketKind : std::uint8_t {
   kIncremental = 0,
   kSnapshot = 1,

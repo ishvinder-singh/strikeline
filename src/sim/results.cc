@@ -36,8 +36,8 @@ ResultsObserver::ResultsObserver(const SimConfig& config)
     : contracts_(MakeContracts(config.world)),
       surface_(MakeSurface(config.world)),
       values_(contracts_.option_count() + 1),
-      quotes_(2 * values_.size()) {
-  results_.sides = std::ssize(quotes_) - 2;
+      quotes_(2 * contracts_.option_count()) {
+  results_.sides = std::ssize(quotes_);
 }
 
 void ResultsObserver::OnRecord(const Record& record) {

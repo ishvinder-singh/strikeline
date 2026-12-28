@@ -224,7 +224,7 @@ void TestMarket::Journal(const Record& record) {
 }
 
 void TestMarket::Check() {
-  for (const Product channel : {Product::kFuture, Product::kOptions}) {
+  for (const Product channel : kProducts) {
     feed(channel).ExpectAtRest();
     EXPECT_EQ(feed(channel).book().Digest(), exchange_.book(channel).Digest());
     EXPECT_EQ(feed(channel).executed_qty(), journal_.matched_qty(channel));

@@ -90,7 +90,7 @@ std::string ReferenceOracle::Compare(const Exchange& exchange) {
   ++comparisons_;
   // Nobody reads these here.
   exchange_.TakeMessages(kMaker);
-  for (const Product product : {Product::kFuture, Product::kOptions}) {
+  for (const Product product : kProducts) {
     exchange_.TakeTransactions(product);
     const std::vector<ReferenceExchange::Resting> expected =
         exchange_.Book(product);

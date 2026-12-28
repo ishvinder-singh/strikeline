@@ -26,7 +26,7 @@ Network::Network(const SimConfig& config) {
                 .jitter = Random(static_cast<std::uint64_t>(config.world.seed),
                                  kNetworkNumbers, number++)};
   };
-  for (const Product channel : {Product::kFuture, Product::kOptions}) {
+  for (const Product channel : kProducts) {
     for (const FeedStream stream :
          {FeedStream::kLineA, FeedStream::kLineB, FeedStream::kSnapshot}) {
       streams_[IndexOf(channel, stream)] =
@@ -54,7 +54,7 @@ void Network::Begin(const Fault& fault) {
     last_harm_ = std::max(last_harm_, fault.start + fault.duration);
     return;
   }
-  for (const Product channel : {Product::kFuture, Product::kOptions}) {
+  for (const Product channel : kProducts) {
     if (fault.type == FaultType::kLostSnapshots)
       losses_[IndexOf(channel, FeedStream::kSnapshot)].lost += fault.count;
     for (const FeedStream line : {FeedStream::kLineA, FeedStream::kLineB}) {

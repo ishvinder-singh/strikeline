@@ -85,9 +85,6 @@ class ResultsObserver {
   }
 
  private:
-  static std::size_t IndexOf(InstrumentId option, Side side) {
-    return 2 * std::size_t{option} + (side == Side::kBid ? 0 : 1);
-  }
   void AdvanceTo(TimeNs time);
   void Reprice();
   void OnQuoteChange(const QuoteChange& change);
@@ -102,7 +99,7 @@ class ResultsObserver {
   VolSurface surface_;
   Price future_ = {};
   std::vector<double> values_;  // by the option's ID
-  std::vector<Quote> quotes_;   // see IndexOf()
+  std::vector<Quote> quotes_;   // for each side
 
   TimeNs now_ = 0;
   std::int64_t live_ = 0;  // sides with a quote

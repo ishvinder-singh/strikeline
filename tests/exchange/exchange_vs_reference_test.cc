@@ -240,7 +240,7 @@ class Driver {
       ASSERT_EQ(messages, reference_.TakeMessages(client)) << client;
       for (const std::string& message : messages) Remember(message);
     }
-    for (const Product product : {Product::kFuture, Product::kOptions}) {
+    for (const Product product : kProducts) {
       ASSERT_EQ(market_.feed(product).TakeTransactions(),
                 reference_.TakeTransactions(product));
       std::vector<std::string> book;

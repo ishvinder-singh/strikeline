@@ -30,7 +30,7 @@ class FeedListener : public SimClient {
       Product channel) const override;
 
   [[nodiscard]] const FeedHandler& feed(Product channel) const {
-    return feeds_[channel == Product::kFuture ? 0 : 1];
+    return feeds_[IndexOf(channel)];
   }
 
  protected:

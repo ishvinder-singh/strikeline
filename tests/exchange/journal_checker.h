@@ -27,7 +27,7 @@ class JournalChecker {
 
   // Traded according to the records, by product.
   [[nodiscard]] std::int64_t matched_qty(Product product) const {
-    return matched_qty_[product == Product::kFuture ? 0 : 1];
+    return matched_qty_[IndexOf(product)];
   }
   // The records since the last call, as Describe writes them, without the time
   // and the actor.

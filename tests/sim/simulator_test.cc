@@ -285,7 +285,7 @@ void Count(const Finished& run, const SimInput& input, Coverage& coverage) {
                input.config.world.duration;
       });
   if (had_time_to_recover) ++counts["runs with time to recover"];
-  for (const Product channel : {Product::kFuture, Product::kOptions}) {
+  for (const Product channel : kProducts) {
     const FeedHandler& feed = run.client->feed(channel);
     EXPECT_EQ(feed.failed_audits(), 0u);
     EXPECT_EQ(feed.book_errors(), 0u);

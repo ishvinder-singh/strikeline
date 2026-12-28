@@ -39,11 +39,11 @@ Exchange::Participant::Participant(const ParticipantConfig& configuration,
 
 Exchange::Exchange(const ExchangeConfig& config, TimeNs now)
     : config_(config),
-      future_feed_(Product::kFuture, config.heartbeat_interval,
-                   config.snapshot_interval_future),
-      options_feed_(Product::kOptions, config.heartbeat_interval,
-                    config.snapshot_interval_options),
-      matching_(config, future_feed_, options_feed_, records_),
+      feeds_{FeedPublisher(Product::kFuture, config.heartbeat_interval,
+                           config.snapshot_interval_future),
+             FeedPublisher(Product::kOptions, config.heartbeat_interval,
+                           config.snapshot_interval_options)},
+      matching_(config, feeds_[0], feeds_[1], records_),
       deferred_(config.max_deferred_orders) {
   SL_CHECK(!config.participants.empty() &&
            config.participants.size() <= kMaxParticipants);
@@ -66,8 +66,7 @@ void Exchange::StartEpoch(TimeNs now) {
   records_.push_back(
       MakeRecord(now, Actor::kExchange, EpochStarted{.epoch = epoch_}));
   matching_.Restart(epoch_);
-  future_feed_.Restart(now, epoch_);
-  options_feed_.Restart(now, epoch_);
+  for (FeedPublisher& feed : feeds_) feed.Restart(now, epoch_);
 }
 
 void Exchange::Resume(TimeNs now, std::uint16_t epoch,
@@ -559,8 +558,7 @@ void Exchange::Publish(TimeNs now, ExchangeSink& sink) {
     sink.Journal(record);
   }
   records_.clear();
-  future_feed_.Publish(now, sink);
-  options_feed_.Publish(now, sink);
+  for (FeedPublisher& feed : feeds_) feed.Publish(now, sink);
 }
 
 void Exchange::RejectAndClose(TimeNs now, ConnectionId connection,
@@ -636,9 +634,9 @@ void Exchange::Restart(TimeNs now, ExchangeSink& sink) {
 // Timers
 
 TimeNs Exchange::NextTimer() const {
-  TimeNs next =
-      std::min({future_feed_.next_heartbeat(), future_feed_.next_snapshot(),
-                options_feed_.next_heartbeat(), options_feed_.next_snapshot()});
+  TimeNs next = kNever;
+  for (const FeedPublisher& feed : feeds_)
+    next = std::min({next, feed.next_heartbeat(), feed.next_snapshot()});
   for (const Connection& c : connections_) {
     if (!c.open) continue;
     next = std::min(next, c.last_received + kSilenceLimit);
@@ -649,9 +647,8 @@ TimeNs Exchange::NextTimer() const {
 }
 
 void Exchange::OnTimer(TimeNs now, ExchangeSink& sink) {
-  for (const Product channel : {Product::kFuture, Product::kOptions}) {
-    FeedPublisher& feed =
-        channel == Product::kFuture ? future_feed_ : options_feed_;
+  for (const Product channel : kProducts) {
+    FeedPublisher& feed = feeds_[IndexOf(channel)];
     if (feed.next_heartbeat() <= now) return feed.SendHeartbeat(now, sink);
     if (feed.next_snapshot() <= now) return SendSnapshot(now, channel, sink);
   }
@@ -667,9 +664,7 @@ void Exchange::OnTimer(TimeNs now, ExchangeSink& sink) {
 }
 
 void Exchange::SendSnapshot(TimeNs now, Product channel, ExchangeSink& sink) {
-  FeedPublisher& feed =
-      channel == Product::kFuture ? future_feed_ : options_feed_;
-  feed.SendSnapshot(now, book(channel), sink);
+  feeds_[IndexOf(channel)].SendSnapshot(now, book(channel), sink);
 }
 
 }  // namespace strikeline

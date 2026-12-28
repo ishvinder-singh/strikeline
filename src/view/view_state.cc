@@ -301,7 +301,7 @@ ViewState RunObserver::StateAt(TimeNs now) const {
     for (const Side side : kSides) {
       const ResultsObserver::Quote& quote = results_.quote(option, side);
       const std::size_t index = IndexOf(option, side);
-      ViewState::Quote& shown = state.quotes[i][strikeline::IndexOf(side)];
+      ViewState::Quote& shown = state.quotes[i][IndexOf(side)];
       shown.price = quote.price;
       if (hits_[index] != kNever && now - hits_[index] < kHitTime) {
         shown.state = QuoteState::kHit;

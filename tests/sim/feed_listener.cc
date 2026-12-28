@@ -44,16 +44,16 @@ void FeedListener::OnRestart(TimeNs now) {
 void FeedListener::OnFeedPacket(TimeNs now, Product channel, FeedStream stream,
                                 std::span<const std::byte> packet,
                                 ClientSink& sink) {
-  FeedHandler& feed = feeds_[channel == Product::kFuture ? 0 : 1];
+  FeedHandler& feed = feeds_[IndexOf(channel)];
   const FeedUpdate update = FeedJournal(ActorOf(channel), channel, sink)
                                 .OnPacket(now, stream, packet, feed);
   if (update.book_ready) OnBookReady(now, channel, sink);
 }
 
 void FeedListener::OnTimer(TimeNs now, ClientSink& sink) {
-  for (const Product channel : {Product::kFuture, Product::kOptions}) {
+  for (const Product channel : kProducts) {
     FeedJournal(ActorOf(channel), channel, sink)
-        .OnTimer(now, feeds_[channel == Product::kFuture ? 0 : 1]);
+        .OnTimer(now, feeds_[IndexOf(channel)]);
   }
 }
 

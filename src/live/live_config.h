@@ -54,9 +54,8 @@ void AddLiveKeys(Config& config, LiveConfig& live);
 [[nodiscard]] constexpr std::uint16_t PortOf(const LiveConfig& live,
                                              Product channel,
                                              FeedStream stream) {
-  const int first = channel == Product::kFuture ? 0 : kFeedStreamCount;
-  return static_cast<std::uint16_t>(live.feed_port + first +
-                                    static_cast<int>(stream));
+  return static_cast<std::uint16_t>(
+      live.feed_port + static_cast<std::int64_t>(IndexOf(channel, stream)));
 }
 
 }  // namespace strikeline

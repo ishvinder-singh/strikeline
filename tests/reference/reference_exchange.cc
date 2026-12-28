@@ -473,7 +473,7 @@ void ReferenceExchange::SetQty(const Resting& order, Qty qty) {
 
 void ReferenceExchange::RemoveAllOf(ParticipantId participant,
                                     bool quotes_only) {
-  for (const Product product : {Product::kFuture, Product::kOptions}) {
+  for (const Product product : kProducts) {
     for (const Resting& order : Book(product)) {
       if (order.participant == participant && (order.is_quote || !quotes_only))
         Remove(order);

@@ -101,12 +101,7 @@ class RunObserver {
     std::set<std::uint64_t> missing;  // before it
   };
 
-  static std::size_t IndexOf(InstrumentId option, Side side) {
-    return 2 * (std::size_t{option} - 1) + strikeline::IndexOf(side);
-  }
-  FeedObserver& FeedOf(Product channel) {
-    return feeds_[channel == Product::kFuture ? 0 : 1];
-  }
+  FeedObserver& FeedOf(Product channel) { return feeds_[IndexOf(channel)]; }
   void OnPacket(const PacketReceived& packet);
   void OnRequestSent(const RequestSent& sent);
 
@@ -116,7 +111,7 @@ class RunObserver {
   MakerState maker_ = MakerState::kOffline;
   std::vector<Request> requests_;
   std::vector<QuoteSent> entries_;  // of the next request
-  std::vector<TimeNs> hits_;        // see IndexOf(); kNever: none
+  std::vector<TimeNs> hits_;        // for each side; kNever: none
   std::vector<ViewState::Expiry> expiries_;
   std::array<FeedObserver, 2> feeds_;
 };

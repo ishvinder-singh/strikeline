@@ -58,14 +58,8 @@ class Network {
     TimeNs dead_until = 0;
   };
 
-  static constexpr std::size_t kChannels = 2;
-  static std::size_t IndexOf(Product channel, FeedStream stream) {
-    return (channel == Product::kFuture ? 0 : kFeedStreamCount) +
-           static_cast<std::size_t>(stream);
-  }
-
-  std::array<Link, kChannels * kFeedStreamCount> streams_;
-  std::array<Loss, kChannels * kFeedStreamCount> losses_;
+  std::array<Link, kProducts.size() * kFeedStreamCount> streams_;
+  std::array<Loss, kProducts.size() * kFeedStreamCount> losses_;
   TimeNs last_harm_ = 0;
   Link to_exchange_;
   Link to_client_;

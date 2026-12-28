@@ -24,10 +24,6 @@
 namespace strikeline {
 namespace {
 
-constexpr std::size_t IndexOf(Product channel) {
-  return channel == Product::kFuture ? 0 : 1;
-}
-
 // Whether the exchange must have counted a request against the message limit.
 bool CountsAgainstLimit(const RequestHandled& request) {
   const auto type = MessageType{request.message_type};
@@ -158,7 +154,7 @@ void Invariants::OnClientBook(TimeNs now, Product channel,
 }
 
 void Invariants::OnRecoveryTime(TimeNs now, const SimClient& client) {
-  for (const Product channel : {Product::kFuture, Product::kOptions}) {
+  for (const Product channel : kProducts) {
     if (!client.BeliefAbout(channel)) {
       Fail("recovery", now,
            "the client has no complete book of channel " +
