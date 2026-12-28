@@ -70,8 +70,8 @@ target_compile_definitions(view_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR
 
 # The browser has no threads.
 if(NOT EMSCRIPTEN)
-  sl_test(live_test LINKS sl_live sl_scenario SOURCES live/clock_test.cc live/file_test.cc live/path_links_test.cc live/reaction_timer_test.cc
-    live/recorder_test.cc live/replay_test.cc live/state_file_test.cc live/verifier_test.cc)
+  sl_test(live_test LINKS sl_live sl_scenario SOURCES live/clock_test.cc live/file_test.cc live/live_config_test.cc live/path_links_test.cc
+    live/reaction_timer_test.cc live/recorder_test.cc live/replay_test.cc live/state_file_test.cc live/verifier_test.cc)
   target_compile_definitions(live_test PRIVATE SL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()
 

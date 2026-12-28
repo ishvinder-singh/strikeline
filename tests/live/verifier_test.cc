@@ -3,6 +3,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -30,6 +31,8 @@ namespace strikeline {
 namespace {
 
 using ::testing::Contains;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::StartsWith;
@@ -201,6 +204,21 @@ TEST(Verifier, NoticesEveryKindOfError) {
   int records = 0;
   EXPECT_THAT(Verify(run, [&](Record&) { return ++records != 500; }).errors(),
               Contains(StartsWith("complete")));
+  EXPECT_THAT(Verify(run,
+                     [&](Record& record) {
+                       if (record.number == 500) record.actor = Actor{0};
+                       return true;
+                     })
+                  .errors(),
+              Contains(HasSubstr("a record of nobody")));
+  EXPECT_THAT(Verify(run,
+                     [](Record& record) {
+                       if (record.type == RecordType::kEpochStarted)
+                         Replace(record, Losses{.records = 1});
+                       return true;
+                     })
+                  .errors(),
+              Contains(HasSubstr("reports losses")));
 
   EXPECT_THAT(ErrorsAfter<Audit>(run,
                                  [](Audit& audit) {
@@ -216,6 +234,21 @@ TEST(Verifier, NoticesEveryKindOfError) {
                            MessageType::kFill;
                   }),
               Contains(StartsWith("fills")));
+  // The market maker has not heard of the last fill.
+  const auto is_fill = [](const Record& record) {
+    return record.type == RecordType::kResponseReceived &&
+           MessageType{BodyOf<ResponseReceived>(record).message_type} ==
+               MessageType::kFill;
+  };
+  auto fills_left = std::ranges::count_if(run.records, is_fill);
+  EXPECT_THAT(Verify(run,
+                     [&](Record& record) {
+                       if (is_fill(record) && --fills_left == 0)
+                         Replace(record, ResponseReceived{});
+                       return true;
+                     })
+                  .errors(),
+              ElementsAre(HasSubstr("the market maker has heard of")));
   EXPECT_THAT(ErrorsAfter<MatchMade>(run,
                                      [](MatchMade& match) {
                                        match.qty += 1'000;
@@ -245,6 +278,12 @@ TEST(Verifier, NoticesEveryKindOfError) {
                     return request.participant == kMaker;
                   }),
               Contains(StartsWith("message")));
+  EXPECT_THAT(ErrorsAfter<RequestHandled>(run,
+                                          [](RequestHandled& request) {
+                                            request.participant = 1'000;
+                                            return true;
+                                          }),
+              Contains(HasSubstr("an unknown participant")));
   EXPECT_THAT(
       ErrorsAfter<RequestHandled>(
           run,
@@ -264,6 +303,13 @@ TEST(Verifier, NoticesEveryKindOfError) {
                                        return match.instrument == kFutureId;
                                      }),
               Contains(StartsWith("trades")));
+  EXPECT_THAT(ErrorsAfter<MatchMade>(run,
+                                     [](MatchMade& match) {
+                                       match.incoming_participant =
+                                           match.resting_participant;
+                                       return true;
+                                     }),
+              Contains(HasSubstr("traded with itself")));
   EXPECT_THAT(Verify(run,
                      [](Record& record) {
                        if (record.type != RecordType::kMakerStateChange)

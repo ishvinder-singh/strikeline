@@ -5,12 +5,18 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <functional>
 #include <span>
 #include <vector>
 
 #include "apps/scenario.h"
+#include "base/ring.h"
 #include "base/time.h"
+#include "journal/records.h"
+#include "live/logged_hot_path.h"
 #include "live/wire_log.h"
+#include "maker/path_messages.h"
 #include "sim/faults.h"
 #include "sim/sim_config.h"
 #include "sim/simulator.h"
@@ -20,6 +26,7 @@
 namespace strikeline {
 namespace {
 
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
@@ -96,12 +103,61 @@ TEST(Replay, NamesTheFirstDifference) {
              hole.begin() + 2 * sizeof(WireCell));
   EXPECT_THAT(ReplayWith(input.config, hole).error, HasSubstr("missing"));
 
+  const auto error_with = [&](const std::function<void(WireHeader&)>& change) {
+    std::vector<std::byte> changed = log;
+    std::byte* const second_entry = changed.data() + sizeof(WireCell);
+    WireHeader header;
+    std::memcpy(&header, second_entry, sizeof(header));
+    change(header);
+    std::memcpy(second_entry, &header, sizeof(header));
+    return ReplayWith(input.config, changed).error;
+  };
+  EXPECT_THAT(error_with([](WireHeader& h) { h.time = -1; }),
+              HasSubstr("before the last one"));
+  EXPECT_THAT(error_with([](WireHeader& h) { h.kind = WireKind::kStart; }),
+              HasSubstr("its only start"));
+  EXPECT_THAT(error_with([](WireHeader& h) { h.kind = WireKind::kOwnOrders; }),
+              HasSubstr("no market maker writes such an entry"));
+
   // A file that ends anywhere is good.
   for (const std::size_t size :
        {log.size() / 2, log.size() - 1, std::size_t{100}, std::size_t{0}}) {
     const auto part = std::span(log).first(size);
     EXPECT_THAT(ReplayWith(input.config, part).error, IsEmpty());
   }
+}
+
+struct IgnoringSink {
+  static void Send(std::span<const std::byte> /*message*/) {}
+  static void SendNow() {}
+  static void CloseConnection() {}
+  static bool SendOwnOrders(const OwnOrders& /*orders*/) { return true; }
+  static void LoseOwnOrders() {}
+  static void Journal(const Record& /*record*/) {}
+};
+
+// The operator stops the market maker before the exchange has answered.
+TEST(Replay, RepeatsHowAConnectionEnds) {
+  const SimConfig config;
+  Ring<WireCell> ring(64);
+  WireLog log(ring);
+  LoggedHotPath maker(config.maker, MakeExchangeRules(config.world),
+                      MakeContracts(config.world), 0, log);
+  IgnoringSink sink;
+  maker.OnConnected(1, sink);
+  maker.OnKill(2, sink);
+
+  const auto cells = ring.Front();
+  std::vector<WireKind> kinds;
+  WireLogReader entries(std::as_bytes(cells));
+  while (const auto entry = entries.Next()) kinds.push_back(entry->header.kind);
+  EXPECT_THAT(kinds, ElementsAre(WireKind::kStart, WireKind::kConnected,
+                                 WireKind::kMessageSent, WireKind::kKill,
+                                 WireKind::kConnectionClosed));
+  const ReplayResult result = ReplayWith(config, std::as_bytes(cells));
+  EXPECT_THAT(result.error, IsEmpty());
+  EXPECT_EQ(result.events, 2);
+  EXPECT_EQ(result.messages, 1);
 }
 
 }  // namespace

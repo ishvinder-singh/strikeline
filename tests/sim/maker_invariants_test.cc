@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -14,12 +15,15 @@
 #include "journal/records.h"
 #include "maker/fit_inputs.h"
 #include "maker/path_messages.h"
+#include "protocol/order_messages.h"
+#include "protocol/wire.h"
 #include "sim/faults.h"
 #include "sim/invariants.h"
 #include "sim/maker_client.h"
 #include "sim/sim_client.h"
 #include "sim/sim_config.h"
 #include "sim/simulator.h"
+#include "tests/protocol/packet_builder.h"
 #include "world/world_config.h"
 
 namespace strikeline {
@@ -246,6 +250,103 @@ TEST(MakerInvariants, NoticesFitOnOwnOrders) {
   };
   EXPECT_EQ(violation_with(0), "own_orders");
   EXPECT_EQ(violation_with(1), "");
+}
+
+TEST(MakerInvariants, NoticesMessagesThatMakeNoSense) {
+  const auto error_in = [](const std::vector<std::byte>& message) {
+    MakerInvariants invariants{SimConfig{}};
+    invariants.OnRequest(0, AsBytes(Logon{.header = HeaderFor<Logon>(1, 0)}));
+    invariants.OnRequest(0, message);
+    const Violation violation = invariants.violation().value_or(Violation{});
+    EXPECT_EQ(violation.invariant, violation.what.empty() ? "" : "message");
+    return violation.what;
+  };
+  const QuoteEntry good{.instrument = 7,
+                        .sides = QuoteEntry::kBidBit | QuoteEntry::kAskBit,
+                        .bid_price = Price(100),
+                        .bid_qty = 1,
+                        .ask_price = Price(110),
+                        .ask_qty = 1};
+  const auto error_with = [&](const std::function<void(QuoteEntry&)>& change) {
+    QuoteEntry entry = good;
+    change(entry);
+    return error_in(MakeMassQuote(2, 0, {{entry}}));
+  };
+  EXPECT_EQ(error_with([](QuoteEntry&) {}), "");
+  EXPECT_EQ(error_with([](QuoteEntry& e) { e.instrument = 0; }),
+            "unknown option");
+  EXPECT_EQ(error_with([](QuoteEntry& e) { e.instrument = 199; }),
+            "unknown option");
+  EXPECT_EQ(error_with([](QuoteEntry& e) { e.sides = 0; }),
+            "an entry without a side");
+  EXPECT_EQ(error_with([](QuoteEntry& e) { e.bid_price = Price(0); }),
+            "a bad price for option 7");
+  EXPECT_EQ(error_with([](QuoteEntry& e) { e.ask_price = Price(115); }),
+            "a bad price for option 7");
+  EXPECT_EQ(error_with([](QuoteEntry& e) { e.bid_price = e.ask_price; }),
+            "a crossed quote for option 7");
+  // Whether a side that is deleted has a price does not matter.
+  EXPECT_EQ(error_with([](QuoteEntry& e) {
+              e.bid_qty = 0;
+              e.bid_price = Price(0);
+            }),
+            "");
+
+  EXPECT_EQ(error_in(MakeMassQuote(2, 0, {{good, good}})),
+            "two entries for one option");
+  EXPECT_EQ(error_in(MakeMassQuote(2, 0, {})), "wrong number of entries");
+  EXPECT_EQ(error_in(MakeMassQuote(3, 0, {{good}})),
+            "a message has the number 3, not 2");
+  std::vector<std::byte> logon;
+  AppendBytes(logon, Logon{.header = HeaderFor<Logon>(2, 0)});
+  EXPECT_EQ(error_in(logon), "a connection must begin with its only logon");
+  std::vector<std::byte> too_long = MakeMassQuote(2, 0, {{good}});
+  too_long.resize(too_long.size() + 8);
+  EXPECT_EQ(error_in(too_long), "a message has the wrong length");
+}
+
+TEST(MakerInvariants, NoticesRecordsOfErrors) {
+  const auto violation_after = [](const auto& body) {
+    MakerInvariants invariants{SimConfig{}};
+    invariants.OnRecord(MakeRecord(1, Actor::kExchange, body));
+    return invariants.violation().value_or(Violation{}).invariant;
+  };
+  const auto after_reject = [&](RejectReason reason) {
+    return violation_after(
+        RequestHandled{.participant = kMaker,
+                       .reject_reason = static_cast<std::uint8_t>(reason)});
+  };
+  EXPECT_EQ(after_reject(RejectReason::kBadPrice), "message");
+  EXPECT_EQ(after_reject(RejectReason::kThrottled), "limit");
+  EXPECT_EQ(after_reject(RejectReason::kQuotesBlocked), "");
+  EXPECT_EQ(violation_after(KillSwitch{.reason = 1}), "kill_switch");
+  EXPECT_EQ(violation_after(MatchMade{.resting_participant = kMaker,
+                                      .incoming_participant = kTakers,
+                                      .qty = 101,
+                                      .instrument = 1}),
+            "max_position");
+}
+
+TEST(MakerInvariants, NoticesQuotesThatRestAfterTheirDeletion) {
+  // Without trades, a checker that has not seen the run knows the positions.
+  const SimInput input = ReadScenario(
+      SL_SOURCE_DIR "/scenarios/default.ini",
+      {"world.duration=1s", "world.move_rate=0", "world.taker_rate=0"});
+  MakerClient client(input.config);
+  Simulator simulator(input, client);
+  simulator.Run();
+  const auto violation_after = [&](MessageType request) {
+    MakerInvariants invariants(input.config);
+    invariants.OnRecord(MakeRecord(
+        0, Actor::kExchange,
+        RequestHandled{.participant = kMaker,
+                       .message_type = static_cast<std::uint8_t>(request)}));
+    invariants.Check(input.config.world.duration, *client.maker(),
+                     simulator.world().exchange(), true);
+    return invariants.violation().value_or(Violation{}).invariant;
+  };
+  EXPECT_EQ(violation_after(MessageType::kDeleteAllQuotes), "delete_all");
+  EXPECT_EQ(violation_after(MessageType::kMassQuote), "");
 }
 
 }  // namespace
