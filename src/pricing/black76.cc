@@ -13,6 +13,12 @@
 namespace strikeline {
 namespace {
 
+// Both options at one strike share most of the work.
+struct CallAndPut {
+  OptionPrice call;
+  OptionPrice put;
+};
+
 // `density` is NormPdf(d1), `delta` NormCdf(d1) and `chance` NormCdf(d2).
 CallAndPut Combine(double future, double strike, double deviation,
                    double root_years, double density, double delta,
@@ -28,15 +34,6 @@ CallAndPut Combine(double future, double strike, double deviation,
 }
 
 }  // namespace
-
-CallAndPut PriceBoth(double future, double strike, double variance,
-                     double years) {
-  SL_DCHECK(future > 0 && strike > 0 && variance > 0 && years > 0);
-  const double deviation = std::sqrt(variance);
-  const double d1 = (Log(future / strike) + variance / 2) / deviation;
-  return Combine(future, strike, deviation, std::sqrt(years), NormPdf(d1),
-                 NormCdf(d1), NormCdf(d1 - deviation));
-}
 
 void PriceStrikes(double future, std::span<const double> strikes,
                   std::span<const double> variances, double years,
@@ -77,7 +74,12 @@ void PriceStrikes(double future, std::span<const double> strikes,
 
 OptionPrice Black76(OptionType type, double future, double strike,
                     double variance, double years) {
-  const CallAndPut both = PriceBoth(future, strike, variance, years);
+  SL_DCHECK(future > 0 && strike > 0 && variance > 0 && years > 0);
+  const double deviation = std::sqrt(variance);
+  const double d1 = (Log(future / strike) + variance / 2) / deviation;
+  const CallAndPut both =
+      Combine(future, strike, deviation, std::sqrt(years), NormPdf(d1),
+              NormCdf(d1), NormCdf(d1 - deviation));
   return type == OptionType::kCall ? both.call : both.put;
 }
 

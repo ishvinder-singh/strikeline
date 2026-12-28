@@ -23,14 +23,6 @@ struct OptionPrice {
 OptionPrice Black76(OptionType type, double future, double strike,
                     double variance, double years);
 
-// The same for both options at one strike, which share most of the work.
-struct CallAndPut {
-  OptionPrice call;
-  OptionPrice put;
-};
-CallAndPut PriceBoth(double future, double strike, double variance,
-                     double years);
-
 // The same for up to kMaxStrikes strikes of one expiry, with the same bits.
 // Adds the call and the put at each of them to `prices`.
 void PriceStrikes(double future, std::span<const double> strikes,
