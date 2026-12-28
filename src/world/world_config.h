@@ -15,7 +15,7 @@
 namespace strikeline {
 
 // The participants of the exchange. After these come the background quoters,
-// then the snipers.
+// then the snipers, see FirstSniper().
 inline constexpr ParticipantId kMaker = 1;  // the only one that logs on
 inline constexpr ParticipantId kTakers = 2;
 inline constexpr ParticipantId kFirstQuoter = 3;
@@ -86,6 +86,7 @@ void AddWorldKeys(Config& config, WorldConfig& world);
 [[nodiscard]] Contracts MakeContracts(const WorldConfig& world);
 [[nodiscard]] VolSurface MakeSurface(const WorldConfig& world);
 [[nodiscard]] ExchangeConfig MakeExchangeConfig(const WorldConfig& world);
+[[nodiscard]] ParticipantId FirstSniper(const WorldConfig& world);
 
 inline constexpr double kLowestSurfaceFactor = 0.85;
 inline constexpr double kHighestSurfaceFactor = 1.15;

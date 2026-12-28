@@ -103,7 +103,9 @@ World::World(const WorldConfig& config, WorldScript script, TimeNs now,
 }
 
 void World::Start(TimeNs now, ExchangeSink& sink) {
-  EnterFirstOrders(now, sink);
+  PublishFuture(now, future_, sink);
+  for (std::size_t i = 0; i < quoters_.size(); ++i) Refresh(now, i, sink);
+  FindNextWork();
 }
 
 void World::Restart(TimeNs now, ExchangeSink& sink) {
@@ -111,13 +113,7 @@ void World::Restart(TimeNs now, ExchangeSink& sink) {
   exchange_.Restart(now, sink);
   taker_order_.due = kNever;
   sniper_orders_.clear();
-  EnterFirstOrders(now, sink);
-}
-
-void World::EnterFirstOrders(TimeNs now, ExchangeSink& sink) {
-  PublishFuture(now, future_, sink);
-  for (std::size_t i = 0; i < quoters_.size(); ++i) Refresh(now, i, sink);
-  FindNextWork();
+  Start(now, sink);
 }
 
 void World::OnTimer(TimeNs now, ExchangeSink& sink) {
@@ -290,12 +286,10 @@ void World::NextScriptedTrade(TimeNs due,
   next_taker_ = trades_done_ < trades.size()
                     ? due + trades[trades_done_].time - trade.time
                     : kNever;
-  const auto first_sniper =
-      static_cast<ParticipantId>(kFirstQuoter + quoters_.size());
   PrepareTakerOrder(
       due,
       {.participant =
-           trade.trader == TraderKind::kSniper ? first_sniper : kTakers,
+           trade.trader == TraderKind::kSniper ? FirstSniper(config_) : kTakers,
        .qty = trade.qty,
        .instrument = trade.instrument,
        .side = trade.side,
@@ -310,8 +304,8 @@ void World::PrepareTakerOrder(TimeNs due, TraderOrder order, double max_cost) {
   if (best == OrderBook::kNoSlot) return;
   order.price = book.order(best).price;
   if (order.instrument != kFutureId) {
-    const double loss = order.price.units() - TrueValue(order.instrument);
-    if ((order.side == Side::kBid ? loss : -loss) > max_cost) return;
+    const double value = TrueValue(order.instrument);
+    if (-EdgeOf(order.side, order.price, value) > max_cost) return;
   }
   taker_order_ = {.due = due, .order = order};
 }
@@ -344,9 +338,7 @@ void World::PrepareSniperOrders(TimeNs now) {
     for (const Side side : kSides) {
       const Order* const quote = exchange_.FindQuote(kMaker, id, side);
       if (quote == nullptr) continue;
-      const double gain = side == Side::kBid
-                              ? quote->price.units() - TrueValue(id)
-                              : TrueValue(id) - quote->price.units();
+      const double gain = EdgeOf(Opposite(side), quote->price, TrueValue(id));
       if (gain <= 0) continue;
       targets_.push_back({.edge = gain * quote->qty,
                           .order = {.price = quote->price,
@@ -365,7 +357,7 @@ void World::PrepareSniperOrders(TimeNs now) {
     for (Target& target : targets_) {
       if (sniper_orders_.full()) return;
       target.order.participant =
-          static_cast<ParticipantId>(kFirstQuoter + quoters_.size() + i);
+          static_cast<ParticipantId>(FirstSniper(config_) + i);
       sniper_orders_.push_back(
           {.due = now + config_.sniper_latency, .order = target.order});
     }

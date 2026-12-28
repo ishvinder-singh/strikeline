@@ -63,10 +63,9 @@ MakerInvariants::MakerInvariants(const SimConfig& config)
       has_many_moves_(config.world.move_rate > kManyMoves),
       has_allowance_(config.maker.jitter_allowance > 0 ||
                      config.delay_jitter == 0),
-      has_wrong_prices_(config.maker.vol_source == "fixed"),
+      has_wrong_prices_(VolSourceOf(config.maker) == VolSource::kFixed),
       limit_window_(config.world.throttle_window),
-      // Hardly any random delay is 20 times as long as their mean.
-      largest_delay_(config.delay_tcp + 20 * config.delay_jitter),
+      largest_delay_(config.delay_tcp + LargestJitter(config)),
       positions_(option_count_ + 1),
       known_positions_(option_count_ + 1) {}
 

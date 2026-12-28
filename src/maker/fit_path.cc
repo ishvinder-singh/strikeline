@@ -29,7 +29,7 @@ FitPath::FitPath(const MakerConfig& config, const ExchangeRules& rules,
       ages_(config.settle_time),
       inputs_(contracts, config.max_option_spread),
       // In a simulation, other things happen at the beginning of an interval.
-      next_round_(config.vol_source == "fitted"
+      next_round_(VolSourceOf(config) == VolSource::kFitted
                       ? now + config.fit_interval * 35 / 100
                       : kNever) {}
 

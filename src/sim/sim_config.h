@@ -51,6 +51,9 @@ void AddSimKeys(Config& config, SimConfig& sim);
 // times. Half of the market makers that would fit the volatility know it.
 void DrawSettings(std::uint64_t seed, SimConfig& sim);
 
+// The random part of hardly any delay is longer.
+[[nodiscard]] TimeNs LargestJitter(const SimConfig& sim);
+
 [[nodiscard]] ExchangeRules MakeExchangeRules(const WorldConfig& world);
 
 }  // namespace strikeline

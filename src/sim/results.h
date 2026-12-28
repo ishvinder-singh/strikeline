@@ -11,6 +11,7 @@
 #include "journal/journal.h"
 #include "journal/records.h"
 #include "pricing/contracts.h"
+#include "pricing/svi.h"
 #include "pricing/vol_surface.h"
 #include "sim/sim_config.h"
 
@@ -58,6 +59,8 @@ struct MakerResults {
   std::vector<TimeNs> episodes;   // the lengths, in the order of the episodes
   std::int64_t hit_episodes = 0;  // in which a sniper traded
 };
+
+[[nodiscard]] SviCurve CurveOf(const CurveAccepted& accepted);
 
 // Follows the market maker's quotes and the true values through a journal.
 class ResultsObserver {

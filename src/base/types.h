@@ -75,6 +75,12 @@ constexpr bool IsBetter(Side side, Price a, Price b) {
   return side == Side::kBid ? a > b : a < b;
 }
 
+// What one contract gains that is bought or sold at `price` and is worth
+// `value`.
+constexpr double EdgeOf(Side side, Price price, double value) {
+  return side == Side::kBid ? value - price.units() : price.units() - value;
+}
+
 }  // namespace strikeline
 
 #endif  // STRIKELINE_BASE_TYPES_H_

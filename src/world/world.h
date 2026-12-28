@@ -96,7 +96,6 @@ class World {
     TraderOrder order;
   };
 
-  void EnterFirstOrders(TimeNs now, ExchangeSink& sink);
   void FindNextWork();
 
   void NextMove(TimeNs now, TimeNs due, ExchangeSink& sink);

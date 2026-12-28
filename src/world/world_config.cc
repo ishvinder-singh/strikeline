@@ -216,4 +216,8 @@ ExchangeConfig MakeExchangeConfig(const WorldConfig& world) {
   return config;
 }
 
+ParticipantId FirstSniper(const WorldConfig& world) {
+  return static_cast<ParticipantId>(kFirstQuoter + world.quoters);
+}
+
 }  // namespace strikeline

@@ -31,11 +31,6 @@ std::size_t SlotOf(InstrumentId option, Side side) {
   return 2 * (option - std::size_t{1}) + IndexOf(side);
 }
 
-// What a contract of this quote earns if it trades at the current value.
-double EdgeOf(Side side, Price price, double value) {
-  return side == Side::kBid ? value - price.units() : price.units() - value;
-}
-
 }  // namespace
 
 Quoter::Quoter(const MakerConfig& config, const ExchangeRules& rules,

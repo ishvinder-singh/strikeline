@@ -27,6 +27,15 @@ enum class Policy : std::uint8_t {
 inline constexpr std::array<std::string_view, 5> kPolicyNames = {
     "batch", "worst_first", "delete_requote", "reserve_delete", "cost_based"};
 
+// Where the market maker's volatility comes from.
+enum class VolSource : std::uint8_t {
+  kFixed,   // the configuration
+  kTrue,    // the simulated world
+  kFitted,  // the prices of the options
+};
+inline constexpr std::array<std::string_view, 3> kVolSourceNames = {
+    "fixed", "true", "fitted"};
+
 // What the maker does with its quotes while the feed has a gap.
 inline constexpr std::array<std::string_view, 3> kGapActionNames = {
     "keep", "widen", "delete"};
@@ -103,6 +112,7 @@ void AddMakerKeys(Config& config, MakerConfig& maker);
 
 // `maker` must come from a configuration that was read without an error.
 [[nodiscard]] Policy PolicyOf(const MakerConfig& maker);
+[[nodiscard]] VolSource VolSourceOf(const MakerConfig& maker);
 // Whether the policy never uses the last message for quotes, so that it can
 // always delete them.
 [[nodiscard]] bool KeepsAMessage(Policy policy);

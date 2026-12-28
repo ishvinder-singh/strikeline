@@ -25,15 +25,13 @@ double Median(std::vector<double>& values) {
 
 FitInputs::FitInputs(const Contracts& contracts, double max_spread)
     : contracts_(contracts),
-      options_per_expiry_(contracts.option_count() /
-                          contracts.expiries().size()),
+      options_per_expiry_(2 * contracts.strikes()),
       max_spread_(max_spread),
       best_(contracts.option_count()),
       expiries_(contracts.expiries().size()) {
   used_orders_.reserve(2 * contracts.option_count());
-  futures_.reserve(options_per_expiry_ / 2);
-  for (Expiry& expiry : expiries_)
-    expiry.points.reserve(options_per_expiry_ / 2);
+  futures_.reserve(contracts.strikes());
+  for (Expiry& expiry : expiries_) expiry.points.reserve(contracts.strikes());
 }
 
 void FitInputs::Read(const OrderBook& book, OwnOrderSet& own, OrderId settled) {

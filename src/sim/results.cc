@@ -23,14 +23,15 @@
 #include "world/world_config.h"
 
 namespace strikeline {
-namespace {
+namespace {}  // namespace
 
-// What the market maker gains by one contract that it buys or sells.
-double Edge(Side side, double value, Price price) {
-  return side == Side::kBid ? value - price.units() : price.units() - value;
+SviCurve CurveOf(const CurveAccepted& accepted) {
+  return {.a = accepted.a,
+          .b = accepted.b,
+          .rho = accepted.rho,
+          .m = accepted.m,
+          .sigma = accepted.sigma};
 }
-
-}  // namespace
 
 ResultsObserver::ResultsObserver(const SimConfig& config)
     : contracts_(MakeContracts(config.world)),
@@ -127,7 +128,7 @@ void ResultsObserver::Reprice() {
     for (const Side side : kSides) {
       Quote changed = quotes_[IndexOf(option, side)];
       changed.is_stale =
-          changed.is_live && Edge(side, values_[i], changed.price) < 0;
+          changed.is_live && EdgeOf(side, changed.price, values_[i]) < 0;
       Replace(IndexOf(option, side), changed);
     }
   }
@@ -138,10 +139,11 @@ void ResultsObserver::OnQuoteChange(const QuoteChange& change) {
   if (change.participant != kMaker) return;
   const bool is_live = change.order_id != 0;
   const double value = values_.at(change.instrument);
-  Replace(IndexOf(change.instrument, change.side),
-          {.price = change.price,
-           .is_live = is_live,
-           .is_stale = is_live && Edge(change.side, value, change.price) < 0});
+  Replace(
+      IndexOf(change.instrument, change.side),
+      {.price = change.price,
+       .is_live = is_live,
+       .is_stale = is_live && EdgeOf(change.side, change.price, value) < 0});
   EndOrBeginEpisode();
 }
 
@@ -176,14 +178,14 @@ void ResultsObserver::EndEpisode() {
 void ResultsObserver::OnMatch(const MatchMade& match) {
   if (match.incoming_participant == kMaker) {
     const double distance =
-        -Edge(match.incoming_side, future_.units(), match.price);
+        -EdgeOf(match.incoming_side, match.price, future_.units());
     results_.hedge_contracts += match.qty;
     results_.hedge_ticks += distance / TickOf(Product::kFuture) * match.qty;
   }
   if (match.resting_participant != kMaker) return;
   const Side side = Opposite(match.incoming_side);
   const double edge =
-      Edge(side, values_.at(match.instrument), match.price) * match.qty;
+      EdgeOf(side, match.price, values_.at(match.instrument)) * match.qty;
   if (match.incoming_participant == kTakers) {
     ++results_.ordinary_trades;
     results_.ordinary_contracts += match.qty;
@@ -197,11 +199,7 @@ void ResultsObserver::OnMatch(const MatchMade& match) {
 }
 
 void ResultsObserver::OnCurve(const CurveAccepted& accepted) {
-  const SviCurve curve{.a = accepted.a,
-                       .b = accepted.b,
-                       .rho = accepted.rho,
-                       .m = accepted.m,
-                       .sigma = accepted.sigma};
+  const SviCurve curve = CurveOf(accepted);
   const auto expiry = static_cast<std::size_t>(accepted.expiry);
   const double years = contracts_.expiries()[expiry].years;
   for (std::size_t i = 1; i <= contracts_.option_count(); ++i) {

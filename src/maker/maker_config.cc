@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 
+#include "base/check.h"
 #include "base/config.h"
 #include "base/time.h"
 #include "base/types.h"
@@ -12,6 +15,17 @@
 #include "pricing/vol_surface.h"
 
 namespace strikeline {
+namespace {
+
+// The place of `name` among `names`, which must contain it.
+std::uint8_t NumberOf(std::string_view name,
+                      std::span<const std::string_view> names) {
+  const auto found = std::ranges::find(names, name);
+  SL_CHECK(found != names.end());
+  return static_cast<std::uint8_t>(found - names.begin());
+}
+
+}  // namespace
 
 void AddMakerKeys(Config& config, MakerConfig& maker) {
   constexpr const char* kMaker = "maker";
@@ -19,7 +33,7 @@ void AddMakerKeys(Config& config, MakerConfig& maker) {
   config.AddChoice(kMaker, "policy", &maker.policy,
                    {kPolicyNames.begin(), kPolicyNames.end()});
   config.AddChoice(kMaker, "vol_source", &maker.vol_source,
-                   {"fixed", "true", "fitted"});
+                   {kVolSourceNames.begin(), kVolSourceNames.end()});
   config.AddRealList(kMaker, "fixed_vol", &maker.fixed_vol, 0.01, 3);
 
   config.AddTime(kMaker, "fit_interval", &maker.fit_interval, kMillisecond,
@@ -70,14 +84,13 @@ void AddMakerKeys(Config& config, MakerConfig& maker) {
 std::string CheckMakerConfig(const MakerConfig& maker,
                              const ExchangeRules& rules,
                              const Contracts& contracts) {
-  if (maker.vol_source == "fixed" &&
+  const VolSource source = VolSourceOf(maker);
+  if (source == VolSource::kFixed &&
       maker.fixed_vol.size() != contracts.expiries().size()) {
     return "fixed_vol needs one value for each expiry";
   }
   // At each strike, one of the two options is out of the money.
-  const std::size_t strikes =
-      contracts.option_count() / (2 * contracts.expiries().size());
-  if (maker.vol_source == "fitted" && strikes < kFewestFitOptions) {
+  if (source == VolSource::kFitted && contracts.strikes() < kFewestFitOptions) {
     return "vol_source: fitted needs at least " +
            std::to_string(kFewestFitOptions) + " strikes";
   }
@@ -99,9 +112,11 @@ std::string CheckMakerConfig(const MakerConfig& maker,
 }
 
 Policy PolicyOf(const MakerConfig& maker) {
-  std::uint8_t number = 0;
-  while (kPolicyNames.at(number) != maker.policy) ++number;
-  return Policy{number};
+  return Policy{NumberOf(maker.policy, kPolicyNames)};
+}
+
+VolSource VolSourceOf(const MakerConfig& maker) {
+  return VolSource{NumberOf(maker.vol_source, kVolSourceNames)};
 }
 
 bool KeepsAMessage(Policy policy) {

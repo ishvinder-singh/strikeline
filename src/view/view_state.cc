@@ -17,19 +17,12 @@
 #include "pricing/svi.h"
 #include "protocol/feed_messages.h"
 #include "protocol/order_messages.h"
+#include "sim/results.h"
 #include "sim/sim_config.h"
 #include "world/world_config.h"
 
 namespace strikeline {
 namespace {
-
-SviCurve CurveOf(const CurveAccepted& curve) {
-  return {.a = curve.a,
-          .b = curve.b,
-          .rho = curve.rho,
-          .m = curve.m,
-          .sigma = curve.sigma};
-}
 
 // The one that the market maker has for itself.
 MessageBudget MakeBudget(const SimConfig& config) {
@@ -78,7 +71,7 @@ bool IsHit(const Record& record, const WorldConfig& world) {
   if (record.type != RecordType::kMatch) return false;
   const auto match = BodyOf<MatchMade>(record);
   return match.resting_participant == kMaker &&
-         match.incoming_participant >= kFirstQuoter + world.quoters;
+         match.incoming_participant >= FirstSniper(world);
 }
 
 }  // namespace

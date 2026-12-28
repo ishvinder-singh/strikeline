@@ -146,8 +146,7 @@ std::optional<TimeNs> Simulator::TimeToRecover() const {
   const TimeNs snapshots_options = config.world.snapshot_interval_options;
   // Without snapshots, a gap may never close.
   if (snapshots_future == 0 || snapshots_options == 0) return std::nullopt;
-  // Hardly any random delay is 20 times as long as their mean.
-  const TimeNs jitter = 20 * config.delay_jitter;
+  const TimeNs jitter = LargestJitter(config);
   const auto [faster, slower] =
       std::minmax({config.delay_line_a, config.delay_line_b});
   if (slower - faster + jitter > kLargestLag) return std::nullopt;
@@ -358,13 +357,15 @@ void Simulator::HandClientInput(const Event& input) {
 
 std::optional<SurfaceUpdate> Simulator::SurfaceForClient() const {
   const SimConfig& config = input_.config;
-  if (config.maker.vol_source == "true")
-    return SurfaceUpdate{.surface = world_.surface()};
-  if (config.maker.vol_source == "fixed") {
-    return SurfaceUpdate{
-        .surface = MakeFixedSurface(config.maker, world_.contracts())};
+  switch (VolSourceOf(config.maker)) {
+    case VolSource::kTrue:
+      return SurfaceUpdate{.surface = world_.surface()};
+    case VolSource::kFixed:
+      return SurfaceUpdate{
+          .surface = MakeFixedSurface(config.maker, world_.contracts())};
+    default:
+      return std::nullopt;
   }
-  return std::nullopt;
 }
 
 void Simulator::ScheduleConnect() {
@@ -380,7 +381,7 @@ void Simulator::OnClientEnd(ConnectionId connection) {
 
 void Simulator::RestartClient() {
   const CoreScope core(false);  // a start may allocate memory
-  const bool fits = input_.config.maker.vol_source == "fitted";
+  const bool fits = VolSourceOf(input_.config.maker) == VolSource::kFitted;
   for (const Event& input : client_inputs_) {
     if (input.type == EventType::kPacket ||
         input.type == EventType::kClientBytes ||
@@ -485,7 +486,7 @@ void Simulator::DoWork(Work work) {
       const double factor = world_.surface().factor;
       world_.OnTimer(now_, *this);
       if (world_.surface().factor != factor &&
-          input_.config.maker.vol_source == "true") {
+          VolSourceOf(input_.config.maker) == VolSource::kTrue) {
         const CoreScope simulator(false);
         client_inputs_.push_back({.time = now_, .type = EventType::kSurface});
       }

@@ -45,7 +45,7 @@ struct StreamCounters {
 
 struct FeedHandlerConfig {
   Product channel = Product::kFuture;
-  std::size_t option_count = 0;
+  std::size_t option_count = 0;  // for the channel of the options
   // The feed counts as silent after this time without a packet on either line.
   TimeNs silence_limit = 5 * kMillisecond;
   std::size_t max_resting_orders = kMaxRestingOrders;

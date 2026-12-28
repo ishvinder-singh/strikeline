@@ -332,7 +332,7 @@ void DrawTimeline(const ViewedRun& run, const ViewState& state,
 void DrawChain(const Contracts& contracts, const ViewState& state) {
   DrawLegend();
   const std::size_t expiries = contracts.expiries().size();
-  const std::size_t rows = contracts.option_count() / expiries / 2;
+  const std::size_t rows = contracts.strikes();
   constexpr int kColumns = 5;
   ImGui::PushFont(nullptr, 0.8F * ImGui::GetStyle().FontSizeBase);
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(2, 1));

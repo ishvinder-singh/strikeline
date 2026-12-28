@@ -72,9 +72,11 @@ void DrawSettings(std::uint64_t seed, SimConfig& sim) {
   sim.delay_tcp = draw(1, 100) * kMicrosecond;
   // Then it quotes at once after a restart, before it knows all its fills.
   const bool knows_volatility = draw(0, 1) == 1;
-  if (knows_volatility && maker.vol_source == "fitted")
+  if (knows_volatility && VolSourceOf(maker) == VolSource::kFitted)
     maker.vol_source = "true";
 }
+
+TimeNs LargestJitter(const SimConfig& sim) { return 20 * sim.delay_jitter; }
 
 ExchangeRules MakeExchangeRules(const WorldConfig& world) {
   return {

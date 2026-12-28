@@ -99,14 +99,15 @@ int Main(std::span<char* const> arguments) {
   const std::atomic<bool>& stop = StopOnSignals();
   const SimConfig& config = input.scenario.config;
   std::optional<VolSurface> surface;
-  if (config.maker.vol_source == "true") {
+  const VolSource source = VolSourceOf(config.maker);
+  if (source == VolSource::kTrue) {
     if (config.world.surface_sd != 0) {
       throw UserError(
           "vol_source = true needs surface_sd = 0, because nobody tells "
           "sl_maker how the true volatility changes");
     }
     surface = MakeSurface(config.world);
-  } else if (config.maker.vol_source == "fixed") {
+  } else if (source == VolSource::kFixed) {
     surface = MakeFixedSurface(config.maker, MakeContracts(config.world));
   }
 

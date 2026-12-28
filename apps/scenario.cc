@@ -15,6 +15,7 @@
 #include "base/config.h"
 #include "base/text.h"
 #include "live/live_config.h"
+#include "maker/maker_config.h"
 #include "sim/faults.h"
 #include "sim/sim_config.h"
 #include "sim/simulator.h"
@@ -83,9 +84,9 @@ SimInput ReadScenario(const std::string& path,
 void AddDrawnFaults(SimInput& input) {
   const SimConfig& config = input.config;
   if (!config.faults_file.empty()) return;
-  input.faults =
-      DrawFaults(config.profile, static_cast<std::uint64_t>(config.world.seed),
-                 config.world.duration, config.maker.vol_source == "fitted");
+  input.faults = DrawFaults(
+      config.profile, static_cast<std::uint64_t>(config.world.seed),
+      config.world.duration, VolSourceOf(config.maker) == VolSource::kFitted);
 }
 
 LiveInput ReadLiveScenario(const std::string& path,
