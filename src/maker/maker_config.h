@@ -37,6 +37,7 @@ inline constexpr std::array<std::string_view, 3> kVolSourceNames = {
     "fixed", "true", "fitted"};
 
 // What the maker does with its quotes while the feed has a gap.
+enum class GapAction : std::uint8_t { kKeep, kWiden, kDelete };
 inline constexpr std::array<std::string_view, 3> kGapActionNames = {
     "keep", "widen", "delete"};
 
@@ -113,6 +114,7 @@ void AddMakerKeys(Config& config, MakerConfig& maker);
 // `maker` must come from a configuration that was read without an error.
 [[nodiscard]] Policy PolicyOf(const MakerConfig& maker);
 [[nodiscard]] VolSource VolSourceOf(const MakerConfig& maker);
+[[nodiscard]] GapAction GapActionOf(const MakerConfig& maker);
 // Whether the policy never uses the last message for quotes, so that it can
 // always delete them.
 [[nodiscard]] bool KeepsAMessage(Policy policy);

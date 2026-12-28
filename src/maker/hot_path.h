@@ -421,13 +421,14 @@ void HotPath::ActOnBlindness(TimeNs now, Sink& sink) {
     WakeAt(deadline);
     return;
   }
-  if (config_.gap_action == "delete") has_sight_ = false;
+  const GapAction action = GapActionOf(config_);
+  if (action == GapAction::kDelete) has_sight_ = false;
   if (blindness_is_done_) return;
-  if (config_.gap_action == "widen" && state() == MakerState::kQuoting) {
+  if (action == GapAction::kWiden && state() == MakerState::kQuoting) {
     blindness_is_done_ = true;
     SendPlan(now, quoter_.PlanWide(SituationAt(now)), sink);
   }
-  if (config_.gap_action != "delete" || !orders_.HasQuotes() ||
+  if (action != GapAction::kDelete || !orders_.HasQuotes() ||
       !orders_.HasRoomToDelete()) {
     return;
   }

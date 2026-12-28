@@ -119,6 +119,10 @@ VolSource VolSourceOf(const MakerConfig& maker) {
   return VolSource{NumberOf(maker.vol_source, kVolSourceNames)};
 }
 
+GapAction GapActionOf(const MakerConfig& maker) {
+  return GapAction{NumberOf(maker.gap_action, kGapActionNames)};
+}
+
 bool KeepsAMessage(Policy policy) {
   return policy == Policy::kReserveDelete || policy == Policy::kCostBased;
 }
