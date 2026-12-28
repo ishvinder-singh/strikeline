@@ -207,8 +207,8 @@ bool HotPath::OnLogonAck(TimeNs now, const LogonAck& message) {
 }
 
 bool HotPath::OnAck(const Ack& message) {
-  MessageType answered{};
-  if (!orders_.OnAck(message, answered)) return false;
+  const std::optional<MessageType> answered = orders_.OnAck(message);
+  if (!answered) return false;
   if (answered == MessageType::kDeleteAllQuotes) {
     delete_again_at_ = kNever;
     is_deleted_for_good_ =
@@ -229,8 +229,8 @@ bool HotPath::OnReject(TimeNs now, const Reject& message) {
     Kill(KillReason::kSequence);
     return true;
   }
-  MessageType answered{};
-  if (!orders_.OnReject(message, answered)) return false;
+  const std::optional<MessageType> answered = orders_.OnReject(message);
+  if (!answered) return false;
   // The quotes left before the news that protection has acted.
   if (message.reason == RejectReason::kQuotesBlocked)
     return answered == MessageType::kMassQuote && is_blocked_;

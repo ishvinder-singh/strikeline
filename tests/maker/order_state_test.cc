@@ -47,14 +47,12 @@ class Dialogue {
     return state.OnMassQuoteAck(
         {.first_order_id = order_id, .request_seq = ++answered}, statuses);
   }
-  bool Ack() {
-    MessageType type{};
-    return state.OnAck({.request_seq = ++answered}, type);
-  }
+  bool Ack() { return state.OnAck({.request_seq = ++answered}).has_value(); }
   bool Reject() {
-    MessageType type{};
-    return state.OnReject(
-        {.request_seq = ++answered, .reason = RejectReason::kThrottled}, type);
+    return state
+        .OnReject(
+            {.request_seq = ++answered, .reason = RejectReason::kThrottled})
+        .has_value();
   }
   bool FillBid(OrderId order_id, Qty qty, Qty leaves, std::uint8_t flags = 0) {
     return state.OnFill({.header = {.flags = flags, .seq = ++received},

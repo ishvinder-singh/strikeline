@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -62,9 +63,9 @@ class OrderState {
   // `statuses` has one byte per entry.
   [[nodiscard]] bool OnMassQuoteAck(const MassQuoteAck& message,
                                     std::span<const std::byte> statuses);
-  // Both tell which request it was.
-  [[nodiscard]] bool OnAck(const Ack& message, MessageType& answered);
-  [[nodiscard]] bool OnReject(const Reject& message, MessageType& answered);
+  // Both return the type of the request, or null in place of false.
+  [[nodiscard]] std::optional<MessageType> OnAck(const Ack& message);
+  [[nodiscard]] std::optional<MessageType> OnReject(const Reject& message);
   [[nodiscard]] bool OnOrderAck(const OrderAck& message);
   [[nodiscard]] bool OnOrderDone(const OrderDone& message);
   [[nodiscard]] bool OnFill(const Fill& message);

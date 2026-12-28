@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "base/check.h"
@@ -170,25 +171,25 @@ bool OrderState::Answer(QuoteSide& side, QuoteStatus status,
   }
 }
 
-bool OrderState::OnAck(const Ack& message, MessageType& answered) {
-  if (!IsNext(message.request_seq)) return false;
-  answered = requests_.front().type;
+std::optional<MessageType> OrderState::OnAck(const Ack& message) {
+  if (!IsNext(message.request_seq)) return std::nullopt;
+  const MessageType answered = requests_.front().type;
   if (answered == MessageType::kMassQuote || answered == MessageType::kNewOrder)
-    return false;
+    return std::nullopt;
   if (answered == MessageType::kDeleteAllQuotes) {
     for (QuoteSide& side : sides_) side.acknowledged = {};
   }
   Forget();
-  return true;
+  return answered;
 }
 
 // The acknowledged quotes stay: the exchange has not touched them.
-bool OrderState::OnReject(const Reject& message, MessageType& answered) {
-  if (!IsNext(message.request_seq)) return false;
-  answered = requests_.front().type;
+std::optional<MessageType> OrderState::OnReject(const Reject& message) {
+  if (!IsNext(message.request_seq)) return std::nullopt;
+  const MessageType answered = requests_.front().type;
   if (answered == MessageType::kNewOrder) hedge_ = {};
   Forget();
-  return true;
+  return answered;
 }
 
 bool OrderState::OnOrderAck(const OrderAck& message) {

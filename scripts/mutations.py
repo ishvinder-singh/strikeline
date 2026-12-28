@@ -79,9 +79,9 @@ MUTATIONS = {
     ),
     "throttled_quote_counts_as_deleted": Mutation(
         "src/maker/order_state.cc",
-        "  if (answered == MessageType::kNewOrder) hedge_ = {};\n  Forget();\n  return true;",
+        "  if (answered == MessageType::kNewOrder) hedge_ = {};\n  Forget();\n  return answered;",
         "  if (answered == MessageType::kNewOrder) hedge_ = {};\n  Forget();\n"
-        "  for (QuoteSide& side : sides_) side.acknowledged = {};\n  return true;",
+        "  for (QuoteSide& side : sides_) side.acknowledged = {};\n  return answered;",
         *simulate("stress"),
     ),
     "worst_case_ignores_changes_in_flight": Mutation(
