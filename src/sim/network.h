@@ -2,7 +2,6 @@
 #define STRIKELINE_SIM_NETWORK_H_
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 
 #include "base/random.h"

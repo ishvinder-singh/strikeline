@@ -363,9 +363,10 @@ std::optional<SurfaceUpdate> Simulator::SurfaceForClient() const {
     case VolSource::kFixed:
       return SurfaceUpdate{
           .surface = MakeFixedSurface(config.maker, world_.contracts())};
-    default:
-      return std::nullopt;
+    case VolSource::kFitted:
+      break;
   }
+  return std::nullopt;
 }
 
 void Simulator::ScheduleConnect() {
