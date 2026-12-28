@@ -504,6 +504,33 @@ TEST(Maker, RefusesOtherLimitsThanConfigured) {
             KillReason::kImpossibleMessage);
 }
 
+TEST(Maker, RefusesAnswersThatCannotBe) {
+  const auto kill_reason = [](RejectReason reason) {
+    Pit pit;
+    pit.Start();
+    pit.Advance(200 * kMillisecond);
+    const int requests = 1 + pit.CountSent(MessageType::kMassQuote);
+    pit.HoldRequests();
+    pit.MoveFuture(100);
+    pit.Receive(Reject{.request_seq = static_cast<std::uint32_t>(requests + 1),
+                       .reason = reason});
+    return pit.maker().kill_reason();
+  };
+  EXPECT_EQ(kill_reason(RejectReason::kThrottled), std::nullopt);
+  EXPECT_EQ(kill_reason(RejectReason::kBadPrice),
+            KillReason::kImpossibleMessage);
+  // Protection has not acted.
+  EXPECT_EQ(kill_reason(RejectReason::kQuotesBlocked),
+            KillReason::kImpossibleMessage);
+
+  Pit pit;
+  pit.HoldFrom(MessageType::kLogon);
+  pit.Connect();
+  // Nothing can be deleted before the logon.
+  pit.Receive(QuotesDeleted{.product = Product::kOptions});
+  EXPECT_EQ(pit.maker().kill_reason(), KillReason::kImpossibleMessage);
+}
+
 TEST(Maker, RepeatsItsSettingsAfterARejection) {
   SimConfig config = SmallPit();
   config.maker.protection_window = kSecond;

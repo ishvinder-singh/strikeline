@@ -207,6 +207,18 @@ TEST(FeedHandler, OverflowNeedsSnapshot) {
   feed.ExpectInSyncAfter(kLast + 2);
 }
 
+// After an overflow, the slower line may still bring packets from before it.
+TEST(FeedHandler, LatePacketsDoNotReplaceNewerOnes) {
+  constexpr std::size_t kLast = 3 + FeedHandler::kMaxBufferedPackets;
+  FutureFeed feed;
+  feed.Deliver(kA, 1);
+  for (std::size_t seq = 3; seq <= kLast; ++seq) feed.Deliver(kA, seq);
+  feed.Deliver(kB, 3);
+  EXPECT_EQ(feed.handler().overflows(), 1u);
+  EXPECT_TRUE(feed.DeliverSnapshotAfter(kLast - 1).book_ready);
+  feed.ExpectInSyncAfter(kLast);
+}
+
 TEST(FeedHandler, FullBookNeedsSnapshot) {
   FeedHandler handler({.channel = Product::kOptions, .option_count = 1}, 0);
   std::uint64_t seq = 0;

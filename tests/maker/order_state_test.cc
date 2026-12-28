@@ -348,6 +348,39 @@ TEST(OrderState, FollowsTheHedge) {
       {.client_order_id = other.hedge_id + 1, .request_seq = 2}));
 }
 
+TEST(OrderState, RefusesImpossibleNewsOfTheHedge) {
+  const auto fill = [](const std::function<void(Fill&)>& change) {
+    Dialogue d;
+    d.SendHedge(5);
+    EXPECT_TRUE(d.state.OnOrderAck(
+        {.client_order_id = d.hedge_id, .request_seq = ++d.answered}));
+    Fill message{.header = {.seq = ++d.received},
+                 .client_order_id = d.hedge_id,
+                 .qty = 5,
+                 .instrument = kFutureId,
+                 .side = Side::kAsk};
+    change(message);
+    return d.state.OnFill(message);
+  };
+  EXPECT_TRUE(fill([](Fill&) {}));
+  EXPECT_FALSE(fill([](Fill& message) { ++message.client_order_id; }));
+  EXPECT_FALSE(fill([](Fill& message) { message.instrument = kOption; }));
+  EXPECT_FALSE(fill([](Fill& message) { message.side = Side::kBid; }));
+  EXPECT_FALSE(fill([](Fill& message) { ++message.qty; }));
+
+  // Other answers than those that a request can have
+  Dialogue d;
+  d.SendHedge(5);
+  EXPECT_FALSE(d.Ack());
+  EXPECT_FALSE(d.state.OnOrderAck({.client_order_id = d.hedge_id,
+                                   .request_seq = d.answered,
+                                   .status = OrderStatus::kDeferred}));
+  Dialogue other;
+  other.SendBid(kOld, 1);
+  EXPECT_FALSE(other.Ack());
+  EXPECT_FALSE(other.state.OnOrderAck({.request_seq = other.answered}));
+}
+
 TEST(OrderState, IdsNeverRepeat) {
   std::set<ClientOrderId> ids;
   // A process that starts again has forgotten how many orders it has sent, but
